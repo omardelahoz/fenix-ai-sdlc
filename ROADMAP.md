@@ -349,12 +349,12 @@ Fase 5: Integración & CLI
 
 **Especificaciones:** Ver `core/pkg/contracts/provider.go`
 
-### Fase 5.3: LSP Server
-- [ ] Implementar LSP server básico
-- [ ] Implementar `textDocument/completion`
-- [ ] Implementar `textDocument/hover`
-- [ ] Implementar `textDocument/definition`
-- [ ] Implementar `textDocument/diagnostics`
+### Fase 5.3: LSP Server ✅ COMPLETADO (BASE)
+- [x] Implementar LSP server básico sobre stdio (`core/pkg/lsp/` + `fenix lsp`)
+- [x] Implementar `textDocument/completion` (FDL, WDL, PMF)
+- [x] Implementar `textDocument/hover` (documentación Markdown por keyword)
+- [x] Implementar `textDocument/publishDiagnostics` en vivo (`didOpen`/`didChange`/`didSave`)
+- [ ] Implementar `textDocument/definition` (go-to-definition entre archivos usando el `Binder`)
 
 ### Fase 5.4: Examples & Templates
 - [ ] Crear ejemplos completos de FDL
@@ -427,7 +427,7 @@ Fase 5: Integración & CLI
 | **Fase 2: Language System** | 🟢 Lexer + Gramáticas + Binder + Contratos WDL↔PMF + Golden tests | 85% |
 | **Fase 3: Engineering Runtime** | 🟢 Completada (4 Core Processors + `WDLEngine` DAG/fanout/gates/resume + Cache SHA-256) | 95% |
 | **Fase 4: Compiler Host** | 🔴 No iniciado | 0% |
-| **Fase 5: Integración & CLI** | 🟡 CLI completo + 5 AI Adapters (falta servidor LSP) | 80% |
+| **Fase 5: Integración & CLI** | 🟢 CLI completo + 9 Providers (Suscripciones/Local/API) + Servidor LSP | 95% |
 | **Fase 6: Polish** | 🟡 CI con GitHub Actions configurado | 15% |
 
 **Estado General:** 🟡 **Vertical Slice End-to-End operativo (`fenix validate` / `build` / `run`); listo para WDL Pipeline Engine (DAG + fan-out) y cache por hash**
