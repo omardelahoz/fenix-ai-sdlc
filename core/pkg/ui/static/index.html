@@ -241,11 +241,29 @@
         <section id="view-projects" class="view">
           <div class="page-head">
             <div>
-              <h1>Proyectos del espacio de trabajo</h1>
-              <p>Especificaciones de producto detectadas automáticamente en tu workspace.</p>
+              <h1>Proyectos registrados (Multi-Ruta)</h1>
+              <p>Controla proyectos en cualquier disco o carpeta (ej. <code>C:\proyectos\dh</code>, <code>D:\pro\info</code>) desde una sola instalación de Fénix.</p>
             </div>
-            <button onclick="navigate('requirements')">+ Nueva solicitud</button>
+            <button onclick="document.getElementById('addProjectCard').style.display='block'">+ Agregar / Crear proyecto</button>
           </div>
+
+          <div id="addProjectCard" class="card" style="display:none">
+            <h2>Registrar carpeta existente o crear proyecto nuevo</h2>
+            <div class="two-col">
+              <div class="field"><label>Nombre del proyecto</label><input type="text" id="newProjName" placeholder="Ej. DH Platform" /></div>
+              <div class="field"><label>Ruta base en tu máquina</label><input type="text" id="newProjPath" placeholder="Ej. C:\proyectos\dh o D:\pro\info" /></div>
+            </div>
+            <div class="two-col">
+              <div class="field"><label>Descripción (opcional)</label><input type="text" id="newProjDesc" placeholder="Breve descripción del producto" /></div>
+              <div class="field"><label>Stack (solo si creas proyecto nuevo)</label><input type="text" id="newProjStack" value="Go" placeholder="Go, Node.js, Python, .NET..." /></div>
+            </div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+              <button onclick="registerProject(false)">📁 Registrar carpeta existente</button>
+              <button class="secondary" onclick="registerProject(true)">✨ Crear carpeta y proyecto nuevo</button>
+              <button class="secondary" onclick="document.getElementById('addProjectCard').style.display='none'">Cancelar</button>
+            </div>
+          </div>
+
           <div id="projectsList"></div>
         </section>
 
@@ -428,6 +446,7 @@
             </div>
           </div>
           <div class="card" style="max-width:640px">
+            <div style="margin-bottom:14px;font-size:0.8rem;color:var(--muted)">Base de datos SQLite: <code id="cfgDbPath">~/.fenix/fenix.db</code></div>
             <div class="field">
               <label>Motor de IA por defecto</label>
               <select id="cfgProviderSelect"></select>
@@ -579,6 +598,7 @@
         });
       }
       document.getElementById('cfgAutoApprove').checked = !!st.auto_approve;
+      if (st.db_path) document.getElementById('cfgDbPath').textContent = st.db_path;
 
       renderDashboard(ws, kpis, rep);
       renderProjects(ws, rep);
@@ -595,23 +615,27 @@
       document.getElementById('kpiPending').textContent = kpis.pending_approvals || 0;
       document.getElementById('kpiCompleted').textContent = kpis.completed_deliveries || 0;
 
-      const files = ws.fdl_files || [];
+      const projs = st.projects || [];
       const container = document.getElementById('dashboardProjects');
-      container.innerHTML = files.map(f => {
-        const name = f.split(/[/\\]/).pop().replace(/\.fdl$/i, '');
+      container.innerHTML = projs.map(p => {
+        const isActive = p.id === st.active_project_id;
         let pct = 0;
-        if (rep && rep.fdl_path && rep.fdl_path.toLowerCase().includes(name.toLowerCase()) && rep.stages?.length) {
+        if (isActive && rep && rep.stages?.length) {
           const done = rep.stages.filter(s => s.status === 'Completed').length;
           pct = Math.round((done / rep.stages.length) * 100);
         }
-        return `<div class="proj-row" onclick="openProjectRequest('${esc(f)}')">
-          <div><strong style="color:#fff">${esc(name)}</strong><div style="font-size:0.78rem;color:var(--muted)">${esc(f)}</div></div>
+        return `<div class="proj-row" onclick="selectProject('${esc(p.id)}')">
+          <div>
+            <strong style="color:#fff">${esc(p.name)}</strong>
+            ${isActive ? '<span class="badge green" style="margin-left:8px">Activo</span>' : ''}
+            <div style="font-size:0.78rem;color:var(--muted);margin-top:3px"><code>${esc(p.root_path)}</code></div>
+          </div>
           <div style="display:flex;align-items:center;gap:12px">
             <div class="prog-track"><div class="prog-fill ${pct === 100 ? 'done' : ''}" style="width:${pct}%"></div></div>
             <strong style="min-width:38px;text-align:right;font-size:0.84rem">${pct}%</strong>
           </div>
         </div>`;
-      }).join('') || '<div style="color:var(--muted)">No se encontraron archivos .fdl en el workspace.</div>';
+      }).join('') || '<div style="color:var(--muted)">No hay proyectos registrados. Ve a Proyectos para agregar uno.</div>';
 
       const alertBar = document.getElementById('dashboardAlertBar');
       if (kpis.pending_approvals > 0) {
@@ -628,17 +652,59 @@
     }
 
     function renderProjects(ws, rep) {
-      const files = ws.fdl_files || [];
-      document.getElementById('projectsList').innerHTML = files.map(f => {
-        const name = f.split(/[/\\]/).pop().replace(/\.fdl$/i, '');
-        return `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-          <div><h2 style="margin:0 0 4px">${esc(name)}</h2><div style="font-size:0.8rem;color:var(--muted)">Especificación: <code>${esc(f)}</code></div></div>
-          <div style="display:flex;gap:8px">
-            <button class="secondary" onclick="openProjectRequest('${esc(f)}')">+ Nueva solicitud</button>
-            <button onclick="quickStartPipeline('${esc(f)}')">▶ Ejecutar flujo</button>
+      const projs = st.projects || [];
+      document.getElementById('projectsList').innerHTML = projs.map(p => {
+        const isActive = p.id === st.active_project_id;
+        return `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;${isActive ? 'border-color:var(--accent)' : ''}">
+          <div>
+            <h2 style="margin:0 0 4px">${esc(p.name)} ${isActive ? '<span class="badge green" style="margin-left:6px">Activo</span>' : ''}</h2>
+            <div style="font-size:0.8rem;color:var(--muted)">Ruta: <code>${esc(p.root_path)}</code></div>
+            ${p.description ? `<div style="font-size:0.78rem;color:var(--muted);margin-top:3px">${esc(p.description)}</div>` : ''}
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            ${!isActive ? `<button onclick="selectProject('${esc(p.id)}')">Activar</button>` : `<button onclick="navigate('requirements')">+ Nueva solicitud</button>`}
+            <button class="secondary" onclick="quickStartPipeline()">▶ Ejecutar</button>
+            ${!isActive ? `<button class="reject" onclick="removeProject('${esc(p.id)}')">Quitar</button>` : ''}
           </div>
         </div>`;
-      }).join('');
+      }).join('') || '<div class="card" style="color:var(--muted)">Sin proyectos registrados aún.</div>';
+    }
+
+    async function registerProject(createNew) {
+      const root_path = document.getElementById('newProjPath').value.trim();
+      const name = document.getElementById('newProjName').value.trim();
+      const description = document.getElementById('newProjDesc').value.trim();
+      const stack = document.getElementById('newProjStack').value.trim();
+      if (!root_path) { alert('Indica la ruta base del proyecto (ej. C:\\proyectos\\dh).'); return; }
+      const res = await fetch('/api/projects', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ name, root_path, description, stack, create: createNew })
+      });
+      const data = await res.json();
+      if (!res.ok) { alert(data.error || 'No se pudo registrar el proyecto'); return; }
+      document.getElementById('newProjName').value = '';
+      document.getElementById('newProjPath').value = '';
+      document.getElementById('newProjDesc').value = '';
+      document.getElementById('addProjectCard').style.display = 'none';
+      document.getElementById('reqProjectSelect').innerHTML = '';
+      refreshStatus();
+    }
+
+    async function selectProject(id) {
+      await fetch('/api/projects/select', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ id })
+      });
+      document.getElementById('reqProjectSelect').innerHTML = '';
+      refreshStatus();
+    }
+
+    async function removeProject(id) {
+      if (!confirm('¿Quitar este proyecto del catálogo de Fénix? (No se borrará ningún archivo en disco)')) return;
+      await fetch('/api/projects?id=' + encodeURIComponent(id), { method: 'DELETE' });
+      refreshStatus();
     }
 
     function renderRequests() {
