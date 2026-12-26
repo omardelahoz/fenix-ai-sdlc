@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestUIServer_StatusHTMLAndGenerate(t *testing.T) {
@@ -16,6 +17,7 @@ func TestUIServer_StatusHTMLAndGenerate(t *testing.T) {
 	artDir := t.TempDir()
 
 	srv := NewServer(examplesDir, agentsDir, artDir, nil)
+	defer srv.Close()
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
@@ -114,4 +116,39 @@ func TestUIServer_RequestsConfigAndHistory(t *testing.T) {
 		t.Fatalf("GET /api/history failed: err=%v", err)
 	}
 	histResp.Body.Close()
+
+	// 4. Register a second project in another directory and switch to it
+	otherDir := t.TempDir()
+	regBody, _ := json.Marshal(map[string]any{"name": "Other Project", "root_path": otherDir, "create": true})
+	regResp, err := http.Post(ts.URL+"/api/projects", "application/json", bytes.NewReader(regBody))
+	if err != nil || regResp.StatusCode != http.StatusCreated {
+		t.Fatalf("POST /api/projects failed: err=%v status=%v", err, regResp)
+	}
+	regResp.Body.Close()
+
+	projListResp, err := http.Get(ts.URL + "/api/projects")
+	if err != nil || projListResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/projects failed: err=%v", err)
+	}
+	var projData struct {
+		Projects []map[string]any `json:"projects"`
+	}
+	_ = json.NewDecoder(projListResp.Body).Decode(&projData)
+	projListResp.Body.Close()
+	if len(projData.Projects) < 2 {
+		t.Errorf("expected at least 2 projects in SQLite registry, got %d", len(projData.Projects))
+	}
+
+	// Wait briefly for the async dry-run pipeline goroutine to finish before TempDir cleanup on Windows.
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		srv.mu.RLock()
+		stillRunning := srv.running
+		srv.mu.RUnlock()
+		if !stillRunning {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	_ = srv.Close()
 }

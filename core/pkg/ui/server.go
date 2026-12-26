@@ -20,6 +20,8 @@ import (
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/ir"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/policies"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/runtime"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/storage"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/wizard"
 )
 
 //go:embed static/*
@@ -41,9 +43,10 @@ type Server struct {
 	agentsDir    string
 	artifactsDir string
 	resolveProv  ProviderResolver
-	store        *uiStore
+	db           *storage.Store
 
 	mu              sync.RWMutex
+	activeProjectID string
 	lastReport      *runtime.WorkflowRunReport
 	lastCodeGen     *runtime.CodeGenResult
 	running         bool
@@ -53,15 +56,13 @@ type Server struct {
 	activeRequestID string
 	defaultProvider string
 	autoApprove     bool
-	requests        []RequirementRequest
-	history         []ExecutionHistoryEntry
-	approvals       []ApprovalAuditEntry
 	feed            []LiveEvent
 	sseClients      map[chan LiveEvent]struct{}
 }
 
-// NewServer constructs a Mission Control UI server for workspaceDir.
+// NewServer constructs a Mission Control UI server backed by SQLite (~/.fenix/fenix.db).
 func NewServer(workspaceDir, agentsDir, artifactsDir string, resolver ProviderResolver) *Server {
+	isDefaultArtifacts := artifactsDir == "" || artifactsDir == filepath.Join("_fenix", "artifacts")
 	if workspaceDir == "" {
 		workspaceDir = "fenix-examples"
 	}
@@ -77,20 +78,43 @@ func NewServer(workspaceDir, agentsDir, artifactsDir string, resolver ProviderRe
 		}
 	}
 
-	st := newUIStore(artifactsDir)
+	dbPath := storage.DefaultDBPath()
+	if !isDefaultArtifacts {
+		dbPath = filepath.Join(filepath.Dir(artifactsDir), "fenix.db")
+	}
+	db, _ := storage.Open(dbPath)
+
 	s := &Server{
 		workspaceDir: workspaceDir,
 		agentsDir:    agentsDir,
 		artifactsDir: artifactsDir,
 		resolveProv:  resolver,
-		store:        st,
-		requests:     st.loadRequests(),
-		history:      st.loadHistory(),
-		approvals:    st.loadApprovals(),
+		db:           db,
 		sseClients:   make(map[chan LiveEvent]struct{}),
 	}
+
+	if s.db != nil {
+		if p, err := s.db.UpsertProject(filepath.Base(workspaceDir), workspaceDir, "Workspace inicial"); err == nil && p != nil {
+			s.activeProjectID = p.ID
+		}
+		if defProv, ok := s.db.GetSetting("default_provider"); ok {
+			s.defaultProvider = defProv
+		}
+		if autoStr, ok := s.db.GetSetting("auto_approve"); ok && autoStr == "true" {
+			s.autoApprove = true
+		}
+	}
+
 	s.loadExistingReport()
 	return s
+}
+
+// Close releases the underlying SQLite database connection.
+func (s *Server) Close() error {
+	if s.db != nil {
+		return s.db.Close()
+	}
+	return nil
 }
 
 // Handler returns the HTTP router (usable both by ListenAndServe and httptest.NewServer).
@@ -105,6 +129,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/approve", s.handleApprove)
 	mux.HandleFunc("/api/generate", s.handleGenerate)
 	mux.HandleFunc("/api/artifact", s.handleArtifact)
+	mux.HandleFunc("/api/projects", s.handleProjects)
+	mux.HandleFunc("/api/projects/select", s.handleProjectSelect)
 	mux.HandleFunc("/api/requests", s.handleRequests)
 	mux.HandleFunc("/api/history", s.handleHistory)
 	mux.HandleFunc("/api/config", s.handleConfig)
@@ -252,16 +278,9 @@ func (s *Server) loadExistingReport() {
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
-	ws, wsErr := host.LoadWorkspace(s.workspaceDir)
-	agentList, _ := agents.LoadLayeredAgents(s.agentsDir, filepath.Join(s.workspaceDir, ".fenix", "agents"))
-	policyList, _ := policies.LoadLayeredPolicies(filepath.Join("fenix-system", "policies"), filepath.Join(s.workspaceDir, ".fenix", "policies"))
-	manifestSHA := ""
-	if _, repVal, err := policies.NewPolicyResolver("fenix-system"); err == nil && repVal != nil {
-		manifestSHA = repVal.ManifestSHA256
-	}
-	activeProv, activeModel, provSource := config.ResolveProviderName("", "")
-
 	s.mu.RLock()
+	wsDir := s.workspaceDir
+	activeProjID := s.activeProjectID
 	rep := s.lastReport
 	codeGen := s.lastCodeGen
 	running := s.running
@@ -271,18 +290,37 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	activeReqID := s.activeRequestID
 	defProv := s.defaultProvider
 	autoApp := s.autoApprove
-	reqsCopy := append([]RequirementRequest(nil), s.requests...)
-	histCopy := append([]ExecutionHistoryEntry(nil), s.history...)
-	appCopy := append([]ApprovalAuditEntry(nil), s.approvals...)
 	feedCopy := append([]LiveEvent(nil), s.feed...)
 	s.mu.RUnlock()
+
+	ws, wsErr := host.LoadWorkspace(wsDir)
+	agentList, _ := agents.LoadLayeredAgents(s.agentsDir, filepath.Join(wsDir, ".fenix", "agents"))
+	policyList, _ := policies.LoadLayeredPolicies(filepath.Join("fenix-system", "policies"), filepath.Join(wsDir, ".fenix", "policies"))
+	manifestSHA := ""
+	if _, repVal, err := policies.NewPolicyResolver("fenix-system"); err == nil && repVal != nil {
+		manifestSHA = repVal.ManifestSHA256
+	}
+	activeProv, activeModel, provSource := config.ResolveProviderName("", "")
+
+	var projectsList []storage.Project
+	var reqsCopy []storage.RequestRecord
+	var histCopy []storage.ExecutionRecord
+	var appCopy []storage.ApprovalRecord
+	dbPath := ""
+	if s.db != nil {
+		dbPath = s.db.Path()
+		projectsList, _ = s.db.ListProjects()
+		reqsCopy, _ = s.db.ListRequests("")
+		histCopy, _ = s.db.ListExecutions("", 50)
+		appCopy, _ = s.db.ListApprovals("", 50)
+	}
 
 	if defProv != "" {
 		activeProv = defProv
 		provSource = "dashboard-config"
 	}
 
-	var activeReq *RequirementRequest
+	var activeReq *storage.RequestRecord
 	for i := range reqsCopy {
 		if reqsCopy[i].ID == activeReqID {
 			rCopy := reqsCopy[i]
@@ -291,10 +329,12 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	activeProjects := 0
-	wsSummary := map[string]any{"dir": s.workspaceDir}
+	activeProjects := len(projectsList)
+	wsSummary := map[string]any{"dir": wsDir}
 	if wsErr == nil && ws != nil {
-		activeProjects = len(ws.FDLFiles)
+		if activeProjects == 0 {
+			activeProjects = len(ws.FDLFiles)
+		}
 		wsSummary = map[string]any{
 			"dir":           ws.RootDir,
 			"version_token": ws.VersionToken,
@@ -331,6 +371,9 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"workspace":           wsSummary,
+		"db_path":             dbPath,
+		"active_project_id":   activeProjID,
+		"projects":            projectsList,
 		"providers":           config.DetectProviders(),
 		"active_provider":     activeProv,
 		"active_model":        activeModel,
@@ -513,12 +556,18 @@ func (s *Server) recordRunOutcome(requestID, fdlPath, provName string, started t
 	stagesTotal, stagesDone := 0, 0
 	genDir := ""
 	genCount := 0
+	manifestSHA := ""
 	if rep != nil {
 		status = rep.Status
 		stagesTotal = len(rep.Stages)
 		for _, st := range rep.Stages {
 			if st.Status == "Completed" {
 				stagesDone++
+			}
+			for _, pr := range st.Processors {
+				if pr.PolicyManifestSHA != "" && manifestSHA == "" {
+					manifestSHA = pr.PolicyManifestSHA
+				}
 			}
 		}
 		genDir = rep.GeneratedDir
@@ -527,63 +576,208 @@ func (s *Server) recordRunOutcome(requestID, fdlPath, provName string, started t
 		status = "Failed"
 	}
 
+	s.mu.RLock()
+	activeProjID := s.activeProjectID
+	wsDir := s.workspaceDir
+	s.mu.RUnlock()
+
 	projName := strings.TrimSuffix(filepath.Base(fdlPath), filepath.Ext(fdlPath))
 	if projName == "" || projName == "." {
-		projName = filepath.Base(s.workspaceDir)
+		projName = filepath.Base(wsDir)
+	}
+
+	if s.db == nil || activeProjID == "" {
+		return
 	}
 
 	reqTitle := ""
-	s.mu.Lock()
 	if requestID != "" {
-		for i := range s.requests {
-			if s.requests[i].ID == requestID {
-				reqTitle = s.requests[i].Title
-				switch status {
-				case "Suspended":
-					s.requests[i].Status = "awaiting_approval"
-				case "Completed":
-					s.requests[i].Status = "completed"
-				case "Rejected":
-					s.requests[i].Status = "rejected"
-				default:
-					s.requests[i].Status = "failed"
+		if reqs, err := s.db.ListRequests(""); err == nil {
+			for _, r := range reqs {
+				if r.ID == requestID {
+					reqTitle = r.Title
+					break
 				}
-				s.requests[i].UpdatedAt = time.Now().UTC()
-				break
 			}
 		}
-		_ = s.store.saveRequests(s.requests)
+		reqStatus := "failed"
+		switch status {
+		case "Suspended":
+			reqStatus = "awaiting_approval"
+		case "Completed":
+			reqStatus = "completed"
+		case "Rejected":
+			reqStatus = "rejected"
+		}
+		_ = s.db.UpdateRequestStatus(requestID, reqStatus)
 	}
 
-	entry := ExecutionHistoryEntry{
-		RunID:           fmt.Sprintf("RUN-%d", time.Now().Unix()),
-		RequestID:       requestID,
-		RequestTitle:    reqTitle,
-		ProjectName:     projName,
-		Provider:        provName,
-		Status:          status,
-		StagesTotal:     stagesTotal,
-		StagesCompleted: stagesDone,
-		GeneratedDir:    genDir,
-		GeneratedCount:  genCount,
-		StartedAt:       started,
-		CompletedAt:     time.Now().UTC(),
-		Duration:        time.Since(started).Round(time.Millisecond).String(),
+	_ = s.db.RecordExecution(storage.ExecutionRecord{
+		RunID:             fmt.Sprintf("RUN-%d", time.Now().UnixNano()),
+		ProjectID:         activeProjID,
+		RequestID:         requestID,
+		RequestTitle:      reqTitle,
+		ProjectName:       projName,
+		Provider:          provName,
+		Status:            status,
+		StagesTotal:       stagesTotal,
+		StagesCompleted:   stagesDone,
+		GeneratedDir:      genDir,
+		GeneratedCount:    genCount,
+		PolicyManifestSHA: manifestSHA,
+		StartedAt:         started,
+		CompletedAt:       time.Now().UTC(),
+		Duration:          time.Since(started).Round(time.Millisecond).String(),
+	})
+}
+
+func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {
+	if s.db == nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "sqlite store unavailable"})
+		return
 	}
-	s.history = append([]ExecutionHistoryEntry{entry}, s.history...)
-	if len(s.history) > 50 {
-		s.history = s.history[:50]
+
+	switch r.Method {
+	case http.MethodGet:
+		list, err := s.db.ListProjects()
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		s.mu.RLock()
+		activeID := s.activeProjectID
+		s.mu.RUnlock()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"projects":          list,
+			"active_project_id": activeID,
+		})
+		return
+
+	case http.MethodPost:
+		var body struct {
+			Name        string `json:"name"`
+			RootPath    string `json:"root_path"`
+			Description string `json:"description"`
+			Create      bool   `json:"create"`
+			Stack       string `json:"stack"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		if strings.TrimSpace(body.RootPath) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "root_path is required"})
+			return
+		}
+		absPath, err := filepath.Abs(filepath.Clean(body.RootPath))
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		if body.Create {
+			if err := os.MkdirAll(absPath, 0o755); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			projName := strings.TrimSpace(body.Name)
+			if projName == "" {
+				projName = filepath.Base(absPath)
+			}
+			desc := strings.TrimSpace(body.Description)
+			if desc == "" {
+				desc = projName + " product"
+			}
+			stack := strings.TrimSpace(body.Stack)
+			if stack == "" {
+				stack = "Go"
+			}
+			_, _ = wizard.CreateProject(r.Context(), wizard.NewProjectOptions{
+				Name: projName,
+				Dir:  absPath,
+				Idea: desc,
+			})
+		}
+
+		proj, err := s.db.UpsertProject(body.Name, absPath, body.Description)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		s.switchActiveProject(proj)
+		writeJSON(w, http.StatusCreated, map[string]any{"project": proj})
+		return
+
+	case http.MethodDelete:
+		id := strings.TrimSpace(r.URL.Query().Get("id"))
+		if id == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id query param is required"})
+			return
+		}
+		if err := s.db.RemoveProject(id); err != nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+			return
+		}
+		s.broadcast("project.removed", map[string]any{"id": id})
+		writeJSON(w, http.StatusOK, map[string]string{"status": "removed", "id": id})
+		return
+
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
-	_ = s.store.saveHistory(s.history)
+}
+
+func (s *Server) handleProjectSelect(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.db == nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "sqlite store unavailable"})
+		return
+	}
+	var body struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.ID) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "project id is required"})
+		return
+	}
+	proj, err := s.db.GetProject(body.ID)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "project not found"})
+		return
+	}
+	s.switchActiveProject(proj)
+	writeJSON(w, http.StatusOK, map[string]any{"project": proj})
+}
+
+func (s *Server) switchActiveProject(proj *storage.Project) {
+	if proj == nil {
+		return
+	}
+	s.mu.Lock()
+	s.activeProjectID = proj.ID
+	s.workspaceDir = proj.RootPath
+	s.artifactsDir = filepath.Join(proj.RootPath, "_fenix", "artifacts")
+	s.lastReport = nil
+	s.lastCodeGen = nil
 	s.mu.Unlock()
+
+	s.loadExistingReport()
+	s.broadcast("project.switched", map[string]any{
+		"id":   proj.ID,
+		"name": proj.Name,
+		"path": proj.RootPath,
+	})
 }
 
 func (s *Server) handleRequests(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		s.mu.RLock()
-		list := append([]RequirementRequest(nil), s.requests...)
-		s.mu.RUnlock()
+		var list []storage.RequestRecord
+		if s.db != nil {
+			list, _ = s.db.ListRequests("")
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"requests": list})
 		return
 
@@ -612,7 +806,12 @@ func (s *Server) handleRequests(w http.ResponseWriter, r *http.Request) {
 			body.Priority = "medium"
 		}
 
-		ws, err := host.LoadWorkspace(s.workspaceDir)
+		s.mu.RLock()
+		wsDir := s.workspaceDir
+		activeProjID := s.activeProjectID
+		s.mu.RUnlock()
+
+		ws, err := host.LoadWorkspace(wsDir)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
@@ -623,7 +822,7 @@ func (s *Server) handleRequests(w http.ResponseWriter, r *http.Request) {
 		eventName := mapRequestTypeToEvent(body.Type, ws.EventNames())
 		projName := strings.TrimSuffix(filepath.Base(body.FDLPath), filepath.Ext(body.FDLPath))
 		if projName == "" || projName == "." {
-			projName = filepath.Base(s.workspaceDir)
+			projName = filepath.Base(wsDir)
 		}
 
 		s.mu.Lock()
@@ -641,8 +840,22 @@ func (s *Server) handleRequests(w http.ResponseWriter, r *http.Request) {
 			useAutoApprove = *body.AutoApprove
 		}
 		now := time.Now().UTC()
-		reqItem := RequirementRequest{
-			ID:          nextRequestID(body.Type, s.requests),
+		seq := 1
+		if s.db != nil {
+			seq = s.db.CountRequests() + 1
+		}
+		prefix := "FEAT"
+		switch strings.ToLower(body.Type) {
+		case "bug":
+			prefix = "BUG"
+		case "improvement":
+			prefix = "IMP"
+		case "refactor":
+			prefix = "REF"
+		}
+		reqItem := storage.RequestRecord{
+			ID:          fmt.Sprintf("%s-%03d", prefix, seq),
+			ProjectID:   activeProjID,
 			ProjectName: projName,
 			FDLPath:     body.FDLPath,
 			Type:        body.Type,
@@ -654,8 +867,9 @@ func (s *Server) handleRequests(w http.ResponseWriter, r *http.Request) {
 			CreatedAt:   now,
 			UpdatedAt:   now,
 		}
-		s.requests = append([]RequirementRequest{reqItem}, s.requests...)
-		_ = s.store.saveRequests(s.requests)
+		if s.db != nil && activeProjID != "" {
+			_ = s.db.CreateRequest(reqItem)
+		}
 		s.activeRequestID = reqItem.ID
 		s.running = true
 		s.runStartedAt = now
@@ -673,7 +887,7 @@ func (s *Server) handleRequests(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
-		ch, err := host.NewCompilerHost(s.workspaceDir)
+		ch, err := host.NewCompilerHost(wsDir)
 		if err != nil {
 			s.mu.Lock()
 			s.running = false
@@ -700,9 +914,10 @@ func (s *Server) handleRequests(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
-	s.mu.RLock()
-	list := append([]ExecutionHistoryEntry(nil), s.history...)
-	s.mu.RUnlock()
+	var list []storage.ExecutionRecord
+	if s.db != nil {
+		list, _ = s.db.ListExecutions("", 50)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"history": list})
 }
 
@@ -722,9 +937,19 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	if body.Provider != "" {
 		s.defaultProvider = body.Provider
+		if s.db != nil {
+			_ = s.db.SetSetting("default_provider", body.Provider)
+		}
 	}
 	if body.AutoApprove != nil {
 		s.autoApprove = *body.AutoApprove
+		if s.db != nil {
+			val := "false"
+			if *body.AutoApprove {
+				val = "true"
+			}
+			_ = s.db.SetSetting("auto_approve", val)
+		}
 	}
 	defProv := s.defaultProvider
 	autoApp := s.autoApprove
@@ -799,22 +1024,22 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
 		} else if s.lastReport != nil {
 			stageName = s.lastReport.SuspendedStage
 		}
-		audit := ApprovalAuditEntry{
-			ID:        fmt.Sprintf("APR-%d", time.Now().Unix()),
-			RequestID: s.activeRequestID,
-			StageName: stageName,
-			Decision:  req.Decision,
-			Actor:     req.ApprovedBy,
-			Comment:   req.Comment,
-			Timestamp: time.Now().UTC(),
-		}
-		s.approvals = append([]ApprovalAuditEntry{audit}, s.approvals...)
-		if len(s.approvals) > 50 {
-			s.approvals = s.approvals[:50]
-		}
-		_ = s.store.saveApprovals(s.approvals)
 		activeReqID := s.activeRequestID
+		activeProjID := s.activeProjectID
 		s.mu.Unlock()
+
+		if s.db != nil && activeProjID != "" {
+			_ = s.db.RecordApproval(storage.ApprovalRecord{
+				ID:        fmt.Sprintf("APR-%d", time.Now().UnixNano()),
+				ProjectID: activeProjID,
+				RequestID: activeReqID,
+				StageName: stageName,
+				Decision:  req.Decision,
+				Actor:     req.ApprovedBy,
+				Comment:   req.Comment,
+				Timestamp: time.Now().UTC(),
+			})
+		}
 
 		rep, runErr := runtime.ResumeWDL(context.Background(), runtime.ResumeOptions{
 			ReportPath:      reportPath,

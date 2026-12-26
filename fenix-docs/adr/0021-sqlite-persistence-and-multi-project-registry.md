@@ -1,6 +1,6 @@
 # ADR-0021: Embedded SQLite Persistence & Global Multi-Project Registry
 
-- **Status:** Proposed (Ready for Implementation)
+- **Status:** Accepted & Implemented
 - **Date:** 2026-12-26
 - **Related:** ADR-0018 (Auth/Subscriptions), ADR-0019 (Web Dashboard), ADR-0020 (Engineering Governance)
 

@@ -23,6 +23,7 @@ import (
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/parser"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/policies"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/runtime"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/storage"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/ui"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/wizard"
 )
@@ -58,6 +59,8 @@ func main() {
 		handleAgents(os.Args[2:])
 	case "policy":
 		handlePolicy(os.Args[2:])
+	case "projects":
+		handleProjects(os.Args[2:])
 	case "workspace":
 		handleWorkspace(os.Args[2:])
 	case "emit":
@@ -95,6 +98,7 @@ func printUsage() {
 	fmt.Println("  approve [options]   Approve a suspended WDL gate and resume execution (alias: resume)")
 	fmt.Println("  agents [dir]        List available agent profiles (default: fenix-system/agents)")
 	fmt.Println("  policy verify [dir] Verify policy-manifest.json, SHA-256 hashes, controls, and bindings")
+	fmt.Println("  projects [subcmd]   Manage global multi-project registry (list | add <path> | remove <id>)")
 	fmt.Println("  workspace [dir]     Inspect a workspace (files, version token, symbols, WDL triggers)")
 	fmt.Println("  emit <EventName>    Publish an event on the EventBus to trigger matching WDL pipelines")
 	fmt.Println("  providers [use ...] Detect subscription CLIs/local/API providers or set default provider")
@@ -975,6 +979,7 @@ func handleUI(args []string) {
 	}
 
 	srv := ui.NewServer(wsDir, *agentsDir, *outDir, resolveProvider)
+	defer srv.Close()
 	addr := fmt.Sprintf("127.0.0.1:%d", *port)
 	url := fmt.Sprintf("http://localhost:%d", *port)
 
@@ -1020,6 +1025,69 @@ func handlePolicy(args []string) {
 		report.PolicyCount, report.ControlCount, report.AgentCount)
 	for id, count := range report.AgentPolicyCount {
 		fmt.Printf("   - %-20s %d required policies\n", id+":", count)
+	}
+}
+
+func handleProjects(args []string) {
+	db, err := storage.Open("")
+	if err != nil {
+		fmt.Printf("❌ Failed to open SQLite registry: %v\n", err)
+		os.Exit(1)
+	}
+	defer db.Close()
+
+	sub := "list"
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		sub = args[0]
+		args = args[1:]
+	}
+
+	switch sub {
+	case "list":
+		list, err := db.ListProjects()
+		if err != nil {
+			fmt.Printf("❌ Failed to list projects: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("📦 Fénix Global Project Registry (%s)\n", db.Path())
+		if len(list) == 0 {
+			fmt.Println("   (no projects registered yet — run: fenix projects add <path>)")
+			return
+		}
+		for _, p := range list {
+			fmt.Printf("   - %-18s %-24s %s\n", p.ID, p.Name, p.RootPath)
+		}
+	case "add":
+		if len(args) == 0 {
+			fmt.Println("Usage: fenix projects add <path> [--name <name>]")
+			os.Exit(1)
+		}
+		targetPath := args[0]
+		name := ""
+		for i := 1; i+1 < len(args); i++ {
+			if args[i] == "--name" {
+				name = args[i+1]
+			}
+		}
+		p, err := db.UpsertProject(name, targetPath, "")
+		if err != nil {
+			fmt.Printf("❌ Failed to register project: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("✅ Project registered: %s (%s) -> %s\n", p.Name, p.ID, p.RootPath)
+	case "remove":
+		if len(args) == 0 {
+			fmt.Println("Usage: fenix projects remove <id>")
+			os.Exit(1)
+		}
+		if err := db.RemoveProject(args[0]); err != nil {
+			fmt.Printf("❌ Failed to remove project %q: %v\n", args[0], err)
+			os.Exit(1)
+		}
+		fmt.Printf("✅ Project %q removed from registry (files on disk untouched)\n", args[0])
+	default:
+		fmt.Printf("Unknown projects subcommand %q. Usage: fenix projects [list | add <path> | remove <id>]\n", sub)
+		os.Exit(1)
 	}
 }
 
