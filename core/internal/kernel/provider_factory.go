@@ -52,6 +52,49 @@ func (f *ProviderFactory) CreateProvider(providerName string, config interface{}
 		}
 		return NewGeminiAdapter(geminiConfig), nil
 
+	case "codex-cli":
+		if cfg, ok := config.(*contracts.CLIBridgeConfig); ok && cfg != nil {
+			if cfg.Binary == "" {
+				return NewCodexCLIAdapter(cfg.Model), nil
+			}
+			return NewCLIBridgeAdapter(cfg), nil
+		}
+		return NewCodexCLIAdapter(""), nil
+
+	case "claude-cli":
+		if cfg, ok := config.(*contracts.CLIBridgeConfig); ok && cfg != nil {
+			if cfg.Binary == "" {
+				return NewClaudeCLIAdapter(cfg.Model), nil
+			}
+			return NewCLIBridgeAdapter(cfg), nil
+		}
+		return NewClaudeCLIAdapter(""), nil
+
+	case "gemini-cli":
+		if cfg, ok := config.(*contracts.CLIBridgeConfig); ok && cfg != nil {
+			if cfg.Binary == "" {
+				return NewGeminiCLIAdapter(cfg.Model), nil
+			}
+			return NewCLIBridgeAdapter(cfg), nil
+		}
+		return NewGeminiCLIAdapter(""), nil
+
+	case "antigravity-cli", "agy-cli":
+		if cfg, ok := config.(*contracts.CLIBridgeConfig); ok && cfg != nil {
+			if cfg.Binary == "" {
+				return NewAntigravityCLIAdapter(cfg.Model), nil
+			}
+			return NewCLIBridgeAdapter(cfg), nil
+		}
+		return NewAntigravityCLIAdapter(""), nil
+
+	case "custom-cli":
+		cliConfig, ok := config.(*contracts.CLIBridgeConfig)
+		if !ok || cliConfig == nil {
+			return nil, fmt.Errorf("invalid config type for custom-cli provider")
+		}
+		return NewCLIBridgeAdapter(cliConfig), nil
+
 	default:
 		return nil, fmt.Errorf("unknown provider: %s", providerName)
 	}
@@ -73,10 +116,15 @@ func (f *ProviderFactory) CreateProviderFromExecutionPackage(pkg *contracts.Exec
 // ListAvailableProviders returns a list of all available providers.
 func (f *ProviderFactory) ListAvailableProviders() []string {
 	return []string{
-		"claude",
-		"antigravity",
+		"antigravity-cli",
+		"codex-cli",
+		"claude-cli",
+		"gemini-cli",
+		"custom-cli",
 		"ollama",
+		"claude",
 		"openai",
 		"gemini",
+		"antigravity",
 	}
 }

@@ -12,9 +12,11 @@ import (
 	"time"
 
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/agents"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/config"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/contracts"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/host"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/kernel"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/lsp"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/parser"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/runtime"
 )
@@ -48,6 +50,10 @@ func main() {
 		handleWorkspace(os.Args[2:])
 	case "emit":
 		handleEmit(os.Args[2:])
+	case "providers":
+		handleProviders(os.Args[2:])
+	case "lsp":
+		handleLSP()
 	case "help", "-h", "--help":
 		printUsage()
 	default:
@@ -74,6 +80,8 @@ func printUsage() {
 	fmt.Println("  agents [dir]        List available agent profiles (default: fenix-system/agents)")
 	fmt.Println("  workspace [dir]     Inspect a workspace (files, version token, symbols, WDL triggers)")
 	fmt.Println("  emit <EventName>    Publish an event on the EventBus to trigger matching WDL pipelines")
+	fmt.Println("  providers [use ...] Detect subscription CLIs/local/API providers or set default provider")
+	fmt.Println("  lsp                 Start the Fénix Language Server (LSP over stdio for VS Code/editors)")
 	fmt.Println("  help                Show this help message")
 	fmt.Println()
 	fmt.Println("Examples:")
@@ -317,7 +325,7 @@ func handleBuild(args []string) {
 func handleRun(args []string) {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	outDir := fs.String("out", filepath.Join("_fenix", "artifacts"), "Output directory for generated artifacts")
-	providerName := fs.String("provider", "dry-run", "AI provider: dry-run, ollama, claude, openai, gemini")
+	providerName := fs.String("provider", "", "AI provider (defaults to fenix.json / ~/.fenix/config.json / dry-run)")
 	model := fs.String("model", "", "Model name (optional, uses provider default)")
 	fdlInput := fs.String("fdl", "", "Optional FDL file to compile as input EngineeringIR for WDL runs")
 	pipelineName := fs.String("pipeline", "", "Specific WDL pipeline name to run (optional)")
@@ -410,7 +418,7 @@ func handleApprove(args []string) {
 	reportPath := fs.String("report", filepath.Join("_fenix", "artifacts", "workflow-run.json"), "Path to suspended workflow-run.json")
 	approvedBy := fs.String("by", "", "Approver name or role (defaults to first gate approver)")
 	comment := fs.String("comment", "", "Optional approval comment")
-	providerName := fs.String("provider", "dry-run", "AI provider: dry-run, ollama, claude, openai, gemini")
+	providerName := fs.String("provider", "", "AI provider (defaults to fenix.json / ~/.fenix/config.json / dry-run)")
 	model := fs.String("model", "", "Model name (optional)")
 	autoApproveNext := fs.Bool("auto-approve", false, "Automatically approve any subsequent gates")
 	_ = fs.Parse(args)
@@ -528,7 +536,7 @@ func handleEmit(args []string) {
 	dir := fs.String("dir", "fenix-examples", "Workspace root directory")
 	fdlPath := fs.String("fdl", "", "Optional FDL file override")
 	outDir := fs.String("out", filepath.Join("_fenix", "artifacts"), "Output directory for generated artifacts")
-	providerName := fs.String("provider", "dry-run", "AI provider: dry-run, ollama, claude, openai, gemini")
+	providerName := fs.String("provider", "", "AI provider (defaults to fenix.json / ~/.fenix/config.json / dry-run)")
 	model := fs.String("model", "", "Model name (optional)")
 	autoApprove := fs.Bool("auto-approve", false, "Automatically approve WDL human approval gates")
 
@@ -577,21 +585,41 @@ func handleEmit(args []string) {
 }
 
 func resolveProvider(name, model string) (contracts.AIProvider, error) {
-	switch strings.ToLower(name) {
+	resolvedName, resolvedModel, _ := config.ResolveProviderName(name, model)
+	cfg, _ := config.Load()
+
+	switch strings.ToLower(resolvedName) {
 	case "", "dry-run":
 		return runtime.NewDryRunProvider(), nil
+	case "antigravity-cli", "agy-cli", "codex-cli", "claude-cli", "gemini-cli":
+		factory := kernel.NewProviderFactory()
+		return factory.CreateProvider(strings.ToLower(resolvedName), &contracts.CLIBridgeConfig{
+			Model: resolvedModel,
+		})
+	case "custom-cli":
+		if cfg.CustomCLI.Binary == "" {
+			return nil, fmt.Errorf("custom-cli requires custom_cli.binary in fenix.json or ~/.fenix/config.json")
+		}
+		factory := kernel.NewProviderFactory()
+		return factory.CreateProvider("custom-cli", &contracts.CLIBridgeConfig{
+			Name:      "custom-cli",
+			Binary:    cfg.CustomCLI.Binary,
+			Args:      cfg.CustomCLI.Args,
+			Model:     resolvedModel,
+			ModelFlag: cfg.CustomCLI.ModelFlag,
+		})
 	case "ollama":
 		host := os.Getenv("OLLAMA_HOST")
 		if host == "" {
 			host = "localhost:11434"
 		}
-		if model == "" {
-			model = "codellama:13b"
+		if resolvedModel == "" {
+			resolvedModel = "codellama:13b"
 		}
 		factory := kernel.NewProviderFactory()
 		return factory.CreateProvider("ollama", &contracts.OllamaConfig{
 			ProviderConfig: contracts.ProviderConfig{
-				Model:       model,
+				Model:       resolvedModel,
 				MaxTokens:   4096,
 				Temperature: 0.2,
 				Timeout:     120,
@@ -601,16 +629,16 @@ func resolveProvider(name, model string) (contracts.AIProvider, error) {
 	case "claude":
 		apiKey := os.Getenv("ANTHROPIC_API_KEY")
 		if apiKey == "" {
-			return nil, fmt.Errorf("ANTHROPIC_API_KEY environment variable is required for claude provider")
+			return nil, fmt.Errorf("ANTHROPIC_API_KEY is required for claude API provider (for Claude Pro/Max subscription use --provider claude-cli)")
 		}
-		if model == "" {
-			model = "claude-3-5-sonnet-20241022"
+		if resolvedModel == "" {
+			resolvedModel = "claude-3-5-sonnet-20241022"
 		}
 		factory := kernel.NewProviderFactory()
 		return factory.CreateProvider("claude", &contracts.ClaudeConfig{
 			ProviderConfig: contracts.ProviderConfig{
 				APIKey:      apiKey,
-				Model:       model,
+				Model:       resolvedModel,
 				MaxTokens:   4096,
 				Temperature: 0.2,
 				Timeout:     90,
@@ -619,17 +647,17 @@ func resolveProvider(name, model string) (contracts.AIProvider, error) {
 	case "openai":
 		apiKey := os.Getenv("OPENAI_API_KEY")
 		if apiKey == "" {
-			return nil, fmt.Errorf("OPENAI_API_KEY environment variable is required for openai provider")
+			return nil, fmt.Errorf("OPENAI_API_KEY is required for openai API provider (for ChatGPT Plus/Pro subscription use --provider codex-cli)")
 		}
-		if model == "" {
-			model = "gpt-4o-mini"
+		if resolvedModel == "" {
+			resolvedModel = "gpt-4o-mini"
 		}
 		factory := kernel.NewProviderFactory()
 		return factory.CreateProvider("openai", &contracts.OpenAIConfig{
 			ProviderConfig: contracts.ProviderConfig{
 				APIKey:      apiKey,
 				BaseURL:     os.Getenv("OPENAI_BASE_URL"),
-				Model:       model,
+				Model:       resolvedModel,
 				MaxTokens:   4096,
 				Temperature: 0.2,
 				Timeout:     90,
@@ -639,24 +667,96 @@ func resolveProvider(name, model string) (contracts.AIProvider, error) {
 	case "gemini":
 		apiKey := os.Getenv("GEMINI_API_KEY")
 		if apiKey == "" {
-			return nil, fmt.Errorf("GEMINI_API_KEY environment variable is required for gemini provider")
+			return nil, fmt.Errorf("GEMINI_API_KEY is required for gemini API provider (for Google account subscription use --provider gemini-cli)")
 		}
-		if model == "" {
-			model = "gemini-2.5-flash"
+		if resolvedModel == "" {
+			resolvedModel = "gemini-2.5-flash"
 		}
 		factory := kernel.NewProviderFactory()
 		return factory.CreateProvider("gemini", &contracts.GeminiConfig{
 			ProviderConfig: contracts.ProviderConfig{
 				APIKey:      apiKey,
 				BaseURL:     os.Getenv("GEMINI_BASE_URL"),
-				Model:       model,
+				Model:       resolvedModel,
 				MaxTokens:   4096,
 				Temperature: 0.2,
 				Timeout:     90,
 			},
 		})
 	default:
-		return nil, fmt.Errorf("unsupported provider %q (supported: dry-run, ollama, claude, openai, gemini)", name)
+		return nil, fmt.Errorf("unsupported provider %q (supported: antigravity-cli, codex-cli, claude-cli, gemini-cli, custom-cli, ollama, claude, openai, gemini, dry-run)", resolvedName)
+	}
+}
+
+func handleProviders(args []string) {
+	if len(args) > 0 && args[0] == "use" {
+		fs := flag.NewFlagSet("providers use", flag.ExitOnError)
+		model := fs.String("model", "", "Default model for this provider")
+		global := fs.Bool("global", false, "Save to user config (~/.fenix/config.json) instead of ./fenix.json")
+
+		name, flagArgs := extractPositionalArg(args[1:])
+		_ = fs.Parse(flagArgs)
+		if name == "" && fs.NArg() > 0 {
+			name = fs.Arg(0)
+		}
+		if name == "" {
+			fmt.Fprintln(os.Stderr, "Usage: fenix providers use <provider> [--model <model>] [--global]")
+			os.Exit(1)
+		}
+
+		targetPath := config.ProjectConfigPath()
+		if *global {
+			var err error
+			targetPath, err = config.UserConfigPath()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "✗ Cannot resolve user home directory: %v\n", err)
+				os.Exit(1)
+			}
+		}
+
+		cfg, err := config.LoadFile(targetPath)
+		if err != nil {
+			cfg = &config.Config{}
+		}
+		cfg.DefaultProvider = name
+		cfg.DefaultModel = *model
+
+		if err := config.SaveFile(targetPath, cfg); err != nil {
+			fmt.Fprintf(os.Stderr, "✗ Failed to save %s: %v\n", targetPath, err)
+			os.Exit(1)
+		}
+		fmt.Printf("✓ Default provider set to %q", name)
+		if *model != "" {
+			fmt.Printf(" (model: %s)", *model)
+		}
+		fmt.Printf(" in %s\n", targetPath)
+		return
+	}
+
+	active, activeModel, source := config.ResolveProviderName("", "")
+	fmt.Printf("Active Provider: %s", active)
+	if activeModel != "" {
+		fmt.Printf(" (model: %s)", activeModel)
+	}
+	fmt.Printf(" [source: %s]\n\n", source)
+
+	fmt.Println("Available Providers:")
+	for _, st := range config.DetectProviders() {
+		icon := "✗"
+		if st.Available {
+			icon = "✓"
+		}
+		fmt.Printf("  %s %-12s [%-16s] %s\n", icon, st.Name, st.Mode, st.Detail)
+	}
+	fmt.Println("\nTip: set your default subscription provider with:")
+	fmt.Println("  fenix providers use antigravity-cli --global")
+}
+
+func handleLSP() {
+	srv := lsp.NewServer(os.Stdin, os.Stdout)
+	if err := srv.Run(context.Background()); err != nil {
+		fmt.Fprintf(os.Stderr, "LSP server error: %v\n", err)
+		os.Exit(1)
 	}
 }
 

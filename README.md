@@ -115,17 +115,31 @@ What makes Fénix fundamentally different from tools like Cursor, Claude Code, A
 - **Advanced Product Memory:** True semantic understanding of the software product.
 - **Model Agnostic:** Swap Claude, Gemini, or local LLMs seamlessly under the Fénix Runtime.
 
-## 🌐 Model Agnostic Architecture
+## 🌐 Model & Auth Agnostic Architecture (Subscriptions, Local LLMs & API Keys)
 
-Fénix separates the execution engine from agent definitions, making it possible to support multiple AI ecosystems without modifying the project itself:
+Fénix separates the execution engine from AI providers (`contracts.AIProvider`), allowing you to work with **your existing AI subscriptions**, **local LLMs**, or **API keys** without modifying your FDL/WDL/PMF files (see [ADR-0018](fenix-docs/adr/0018-provider-auth-and-subscriptions.md)).
 
-### Supported AI Platforms
+### Supported Authentication Modes
 
-- **Claude Code** - Anthropic's AI coding assistant
-- **Antigravity** - Advanced AI platform
-- **Local LLMs** - Run locally hosted models (Ollama, llama.cpp, etc.)
-- **Cloud LLM Providers** - OpenAI, Google Gemini, Azure OpenAI, etc.
-- **Future AI coding assistants** - Extensible architecture for future platforms
+| Mode | Providers | How It Authenticates | Best For |
+|------|-----------|----------------------|----------|
+| **Subscriptions (CLI Bridge)** | `antigravity-cli`, `codex-cli`, `claude-cli`, `gemini-cli`, `custom-cli` | Official CLI OAuth session (`agy login`, `codex login`, `claude login`, `gemini`) | Daily local development with Antigravity, ChatGPT Plus/Pro, Claude Pro/Max, or Gemini subscriptions — **no API key needed** |
+| **Local LLMs** | `ollama` | Localhost (no credentials) | Free, private, offline execution |
+| **API Keys (HTTP)** | `claude`, `openai`, `gemini`, `antigravity` | Env vars (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`) | CI/CD pipelines & headless servers |
+| **Dry Run** | `dry-run` | Deterministic offline engine | Testing & validation without LLM calls |
+
+### Quick Provider Setup (Subscriptions)
+
+```bash
+# 1. Detect installed subscription CLIs, Ollama, and API keys on your machine
+go run ./cmd/fenix providers
+
+# 2. Set your default subscription provider (saved in ~/.fenix/config.json or ./fenix.json)
+go run ./cmd/fenix providers use antigravity-cli --global   # or codex-cli / claude-cli / gemini-cli
+
+# 3. Run Fénix using your subscription automatically (no --provider flag or API key needed)
+go run ./cmd/fenix run fenix-examples/fdl/todo-app.fdl
+```
 
 ### How It Works
 
@@ -134,11 +148,10 @@ The Fénix Runtime uses adapters to communicate with different AI providers:
 ```text
 Fénix Runtime
     │
-    ├─→ Claude Adapter
-    ├─→ OpenAI Adapter
-    ├─→ Gemini Adapter
-    ├─→ Local LLM Adapter
-    └─→ Custom Adapter (extensible)
+    ├─→ Subscription CLI Bridge (codex-cli, claude-cli, gemini-cli, custom-cli)
+    ├─→ Local LLM Adapter (ollama)
+    ├─→ Direct HTTP Adapters (claude, openai, gemini, antigravity)
+    └─→ DryRun Provider (deterministic offline)
 ```
 
 This architecture allows you to:

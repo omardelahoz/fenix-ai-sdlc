@@ -427,6 +427,36 @@ mock := &MockExecutor{
 }
 ```
 
+## 🔌 Configuración de Providers (Suscripciones, Local y API Keys)
+
+Fénix soporta cuatro modos de autenticación y transporte definidos en [ADR-0018](fenix-docs/adr/0018-provider-auth-and-subscriptions.md):
+
+1. **Suscripciones (`subscription-cli`)** — recomendado para desarrollo local: `codex-cli`, `claude-cli`, `gemini-cli` y `custom-cli`. Ejecutan el CLI oficial autenticado por el usuario y reciben el `EngineeringIR` vía `stdin`.
+2. **Local (`local`)**: `ollama` en `localhost:11434`.
+3. **API Keys (`api-key`)**: `claude`, `openai`, `gemini`, `antigravity` para CI/CD y servidores.
+4. **Offline (`dry-run`)**: síntesis determinista para tests.
+
+```bash
+# Ver providers detectados en tu equipo
+go run ./cmd/fenix providers
+
+# Fijar provider por defecto en ~/.fenix/config.json (o ./fenix.json sin --global)
+go run ./cmd/fenix providers use codex-cli --global
+```
+
+Para agregar un CLI personalizado sin tocar código Go, configura `custom_cli` en `fenix.json`:
+
+```json
+{
+  "default_provider": "custom-cli",
+  "custom_cli": {
+    "binary": "mi-cli",
+    "args": ["exec", "-"],
+    "model_flag": "--model"
+  }
+}
+```
+
 ## 🔄 Workflow de Desarrollo
 
 ### Feature Development
