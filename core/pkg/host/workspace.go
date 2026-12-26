@@ -148,6 +148,7 @@ type EmitOptions struct {
 	OutDir      string
 	Provider    contracts.AIProvider
 	GateHandler runtime.GateHandler
+	EventSink   runtime.StageEventSink
 }
 
 // CompilerHost orchestrates a Workspace and EventBus, dispatching WDL pipelines
@@ -203,6 +204,7 @@ func (h *CompilerHost) Emit(ctx context.Context, eventName string, opts EmitOpti
 				OutDir:       opts.OutDir,
 				Provider:     opts.Provider,
 				GateHandler:  opts.GateHandler,
+				EventSink:    opts.EventSink,
 			})
 			if rep != nil {
 				runMu.Lock()

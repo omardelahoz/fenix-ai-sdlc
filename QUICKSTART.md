@@ -46,6 +46,10 @@ go run ./cmd/fenix providers use codex-cli --global
 # 4. Ejecutar un FDL o un workflow WDL
 go run ./cmd/fenix run fenix-examples/fdl/todo-app.fdl
 go run ./cmd/fenix run fenix-examples/wdl/feature-development.wdl --fdl fenix-examples/fdl/todo-app.fdl
+
+# 5. Abrir el Dashboard visual (Mission Control) en tu navegador:
+go run ./cmd/fenix ui --dir fenix-examples
+# → http://localhost:4321
 ```
 
 ## 📝 Tu Primer FDL

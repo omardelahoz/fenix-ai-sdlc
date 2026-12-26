@@ -232,9 +232,10 @@ Quick verification from the repository root:
 ```bash
 go test ./...
 go run ./cmd/fenix validate fenix-examples
+go run ./cmd/fenix ui --dir fenix-examples   # Opens Mission Control at http://localhost:4321
 ```
 
-See [ROADMAP.md](ROADMAP.md) for full details on current progress and how to contribute.
+See [ROADMAP.md](ROADMAP.md) and [ADR-0019](fenix-docs/adr/0019-web-dashboard-mission-control.md) for full details on current progress and the Mission Control Web Dashboard.
 
 ---
 

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -21,6 +22,7 @@ import (
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/lsp"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/parser"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/runtime"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/ui"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/wizard"
 )
 
@@ -61,6 +63,8 @@ func main() {
 		handleProviders(os.Args[2:])
 	case "lsp":
 		handleLSP()
+	case "ui":
+		handleUI(os.Args[2:])
 	case "help", "-h", "--help":
 		printUsage()
 	default:
@@ -91,6 +95,7 @@ func printUsage() {
 	fmt.Println("  emit <EventName>    Publish an event on the EventBus to trigger matching WDL pipelines")
 	fmt.Println("  providers [use ...] Detect subscription CLIs/local/API providers or set default provider")
 	fmt.Println("  lsp                 Start the Fénix Language Server (LSP over stdio for VS Code/editors)")
+	fmt.Println("  ui [--dir] [--port] Launch the local Mission Control Web Dashboard (http://localhost:4321)")
 	fmt.Println("  help                Show this help message")
 	fmt.Println()
 	fmt.Println("Examples:")
@@ -420,6 +425,7 @@ func handleRun(args []string) {
 	fmt.Printf("  EngineeringIR:   %s (%s)\n", res.Build.Artifact.ID, res.Build.ArtifactPath)
 	fmt.Printf("  ArchitectureIR:  %s (%s)\n", res.ArchitectureArtifact.ID, res.ArchitectureJSONPath)
 	fmt.Printf("  Blueprint MD:    %s\n", res.BlueprintMDPath)
+	printDashboardHint()
 }
 
 func handleGenerate(args []string) {
@@ -485,6 +491,7 @@ func handleGenerate(args []string) {
 	if !res.Applied {
 		fmt.Printf("\nPreview only — re-run with --apply to write files to %s\n", res.TargetDir)
 	}
+	printDashboardHint()
 }
 
 func handleApprove(args []string) {
@@ -941,8 +948,46 @@ func handleNew(args []string) {
 	}
 	fmt.Println("\nNext steps:")
 	fmt.Printf("  cd %s\n", res.ProjectDir)
+	fmt.Println("  fenix ui               # Mission Control Dashboard → http://localhost:4321")
 	fmt.Println("  fenix run product.fdl")
 	fmt.Println("  fenix generate product.fdl --apply")
+}
+
+func handleUI(args []string) {
+	fs := flag.NewFlagSet("ui", flag.ExitOnError)
+	dir := fs.String("dir", "", "Workspace directory (auto-detects current dir or fenix-examples)")
+	port := fs.Int("port", 4321, "Local HTTP port for Mission Control UI")
+	agentsDir := fs.String("agents-dir", filepath.Join("fenix-system", "agents"), "Agents directory")
+	outDir := fs.String("out", filepath.Join("_fenix", "artifacts"), "Artifacts directory")
+	_ = fs.Parse(args)
+
+	wsDir := *dir
+	if wsDir == "" {
+		if _, err := os.Stat("product.fdl"); err == nil {
+			wsDir = "."
+		} else {
+			wsDir = "fenix-examples"
+		}
+	}
+
+	srv := ui.NewServer(wsDir, *agentsDir, *outDir, resolveProvider)
+	addr := fmt.Sprintf("127.0.0.1:%d", *port)
+	url := fmt.Sprintf("http://localhost:%d", *port)
+
+	fmt.Println("🔥 Fénix AI SDLC — Mission Control Dashboard")
+	fmt.Printf("  Workspace: %s\n", wsDir)
+	fmt.Printf("  Dashboard: %s\n", url)
+	fmt.Println("  Press Ctrl+C to stop")
+	fmt.Println()
+
+	if err := http.ListenAndServe(addr, srv.Handler()); err != nil {
+		log.Fatalf("UI server failed: %v", err)
+	}
+}
+
+func printDashboardHint() {
+	fmt.Println("\n💡 Visualiza el flujo, agentes y artefactos en vivo:")
+	fmt.Println("   fenix ui  →  http://localhost:4321")
 }
 
 func extractPositionalArg(args []string) (string, []string) {
