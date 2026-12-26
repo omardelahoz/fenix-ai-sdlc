@@ -144,3 +144,4 @@ vite.config.ts.timestamp-*
 
 # Fénix generated runtime artifacts
 _fenix/
+bin/
