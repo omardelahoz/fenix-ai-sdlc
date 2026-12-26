@@ -337,13 +337,15 @@ Fase 5: Integración & CLI
 - [x] Implementar `fenix build` (compila FDL a `EngineeringIR` JSON)
 - [x] Implementar `fenix run` (ejecuta Vertical Slice con `--provider dry-run|ollama|claude`)
 
-### Fase 5.2: AI Adapters ✅ COMPLETADO
+### Fase 5.2: AI Adapters & Suscripciones ✅ COMPLETADO
+- [x] Implementar `CLIBridgeAdapter` para suscripciones vía CLIs oficiales (`codex-cli`, `claude-cli`, `gemini-cli`, `custom-cli`) — [ADR-0018](fenix-docs/adr/0018-provider-auth-and-subscriptions.md)
+- [x] Implementar configuración persistente (`./fenix.json`, `~/.fenix/config.json`) y comando `fenix providers [use ...]`
 - [x] Implementar `ClaudeAdapter` (Chat + SSE Streaming)
 - [x] Implementar `AntigravityAdapter` (Chat + SSE Streaming)
 - [x] Implementar `OllamaAdapter` (local LLMs)
 - [x] Implementar `OpenAIAdapter` (Chat + SSE Streaming)
 - [x] Implementar `GeminiAdapter` (Chat + SSE Streaming)
-- [x] Implementar interfaz `AIProvider` genérica (`core/pkg/contracts/provider.go`) y tests HTTP (`httptest.Server`)
+- [x] Implementar interfaz `AIProvider` genérica (`core/pkg/contracts/provider.go`) y tests HTTP/CLI (`httptest.Server` + subprocess)
 
 **Especificaciones:** Ver `core/pkg/contracts/provider.go`
 

@@ -26,6 +26,25 @@ FDL (Producto) → Lexer → Parser → AST → Engineering Processors → IRs �
 3. **Processors Transforman** - Múltiples IRs progresivos (Product → Requirements → Architecture → Code)
 4. **AI Ejecuta** - Claude/Gemini recibe contratos formales, no prompts libres
 
+## ⚡ Ejecutar Fénix en 1 minuto (con tu suscripción o en local)
+
+Fénix no te obliga a pagar API keys para desarrollar en local: puedes usar tus **suscripciones** vía los CLIs oficiales (`codex-cli`, `claude-cli`, `gemini-cli`), **Ollama** local o **dry-run** offline ([ADR-0018](fenix-docs/adr/0018-provider-auth-and-subscriptions.md)):
+
+```bash
+# 1. Validar todos los ejemplos FDL, WDL, PMF y sus contratos
+go run ./cmd/fenix validate fenix-examples
+
+# 2. Detectar qué CLIs de suscripción / providers tienes disponibles
+go run ./cmd/fenix providers
+
+# 3. Elegir tu suscripción por defecto (ej. ChatGPT Plus/Pro con Codex o Claude Pro con Claude Code)
+go run ./cmd/fenix providers use codex-cli --global
+
+# 4. Ejecutar un FDL o un workflow WDL
+go run ./cmd/fenix run fenix-examples/fdl/todo-app.fdl
+go run ./cmd/fenix run fenix-examples/wdl/feature-development.wdl --fdl fenix-examples/fdl/todo-app.fdl
+```
+
 ## 📝 Tu Primer FDL
 
 Crea un archivo `booking.fdl`:

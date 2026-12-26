@@ -79,3 +79,17 @@ type GeminiConfig struct {
 	ProviderConfig
 	ProjectID string
 }
+
+// CLIBridgeConfig configures an official subscription-authenticated CLI provider
+// (e.g., codex-cli, claude-cli, gemini-cli, or custom-cli) per ADR-0018.
+type CLIBridgeConfig struct {
+	Name      string            // Provider identifier: "codex-cli", "claude-cli", "gemini-cli", "custom-cli"
+	Binary    string            // Executable name or absolute path (e.g., "codex", "claude", "gemini")
+	Args      []string          // Arguments passed before reading prompt from stdin
+	Model     string            // Optional model override passed via ModelFlag
+	ModelFlag string            // CLI flag for model selection (e.g., "--model" or "-m")
+	WorkDir   string            // Optional working directory for the subprocess
+	Timeout   int               // Timeout in seconds (defaults to 180)
+	Env       map[string]string // Optional extra environment variables
+	LoginHint string            // Helpful command shown when CLI reports auth failure
+}

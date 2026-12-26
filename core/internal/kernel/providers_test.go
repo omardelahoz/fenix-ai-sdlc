@@ -243,8 +243,8 @@ func TestOllamaAdapter_ChatStreamAndTags(t *testing.T) {
 func TestProviderFactory_AllProviders(t *testing.T) {
 	factory := NewProviderFactory()
 	avail := factory.ListAvailableProviders()
-	if len(avail) != 5 {
-		t.Fatalf("expected 5 available providers, got %v", avail)
+	if len(avail) != 9 {
+		t.Fatalf("expected 9 available providers, got %d (%v)", len(avail), avail)
 	}
 
 	cases := []struct {
@@ -256,6 +256,10 @@ func TestProviderFactory_AllProviders(t *testing.T) {
 		{"ollama", &contracts.OllamaConfig{}},
 		{"openai", &contracts.OpenAIConfig{}},
 		{"gemini", &contracts.GeminiConfig{}},
+		{"codex-cli", &contracts.CLIBridgeConfig{}},
+		{"claude-cli", &contracts.CLIBridgeConfig{}},
+		{"gemini-cli", &contracts.CLIBridgeConfig{}},
+		{"custom-cli", &contracts.CLIBridgeConfig{Name: "custom-cli", Binary: "my-cli"}},
 	}
 
 	for _, tc := range cases {
