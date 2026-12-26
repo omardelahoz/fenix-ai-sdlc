@@ -208,6 +208,7 @@ type CommandValidator struct {
 	PolicyID  string
 	Binary    string
 	Args      []string
+	Env       []string
 	Mandatory bool
 }
 
@@ -234,9 +235,13 @@ func (v *CommandValidator) Run(ctx context.Context, vctx ValidationContext) Vali
 	}
 	cmd := exec.CommandContext(ctx, v.Binary, v.Args...)
 	cmd.Dir = vctx.WorkDir
+	if len(v.Env) > 0 {
+		cmd.Env = append(os.Environ(), v.Env...)
+	}
 	out, err := cmd.CombinedOutput()
+	trimmedOut := strings.TrimSpace(string(out))
 	if err != nil {
-		msg := strings.TrimSpace(string(out))
+		msg := trimmedOut
 		if len(msg) > 240 {
 			msg = msg[:240] + "..."
 		}
@@ -245,8 +250,98 @@ func (v *CommandValidator) Run(ctx context.Context, vctx ValidationContext) Vali
 		return ev
 	}
 	ev.Status = StatusPass
-	ev.Reason = "command exited with code 0"
+	if trimmedOut != "" {
+		summary := strings.ReplaceAll(trimmedOut, "\r\n", " | ")
+		summary = strings.ReplaceAll(summary, "\n", " | ")
+		if len(summary) > 200 {
+			summary = summary[:200] + "..."
+		}
+		ev.Reason = summary
+	} else {
+		ev.Reason = "command exited with code 0"
+	}
 	return ev
+}
+
+// AutoTestSuiteValidator detects the generated project's toolchain (go.mod -> go test -cover ./...,
+// package.json -> npm test) and executes real automated tests via CommandValidator.
+type AutoTestSuiteValidator struct{}
+
+func (v *AutoTestSuiteValidator) ID() string { return "AutoTestSuiteValidator" }
+
+func (v *AutoTestSuiteValidator) Run(ctx context.Context, vctx ValidationContext) ValidationEvidence {
+	base := ValidationEvidence{
+		ValidatorID:   v.ID(),
+		ControlID:     "TST-01",
+		PolicyID:      "testing-standards",
+		PolicyVersion: "1.0.0",
+		Scope:         vctx.WorkDir,
+		Mandatory:     true,
+	}
+	if vctx.WorkDir == "" {
+		base.Status = StatusNA
+		base.ToolOrCommand = "auto-detect"
+		base.Reason = "no generated code directory available for this stage"
+		return base
+	}
+
+	if _, err := os.Stat(vctx.WorkDir + string(os.PathSeparator) + "go.mod"); err == nil {
+		goBin, lookErr := exec.LookPath("go")
+		if lookErr != nil {
+			base.Status = StatusNotRun
+			base.ToolOrCommand = "go test -cover ./..."
+			base.Reason = "go binary not found in PATH"
+			return base
+		}
+		cmdVal := &CommandValidator{
+			Name:      v.ID(),
+			ControlID: "TST-01",
+			PolicyID:  "testing-standards",
+			Binary:    goBin,
+			Args:      []string{"test", "-cover", "./..."},
+			Env:       []string{"GOWORK=off"},
+			Mandatory: true,
+		}
+		ev := cmdVal.Run(ctx, ValidationContext{
+			StageName:       vctx.StageName,
+			WorkDir:         vctx.WorkDir,
+			CompileRequired: true,
+		})
+		ev.PolicyVersion = "1.0.0"
+		ev.ToolOrCommand = "go test -cover ./..."
+		return ev
+	}
+
+	if _, err := os.Stat(vctx.WorkDir + string(os.PathSeparator) + "package.json"); err == nil {
+		npmBin, lookErr := exec.LookPath("npm")
+		if lookErr != nil {
+			base.Status = StatusNotRun
+			base.ToolOrCommand = "npm test"
+			base.Reason = "npm binary not found in PATH"
+			return base
+		}
+		cmdVal := &CommandValidator{
+			Name:      v.ID(),
+			ControlID: "TST-01",
+			PolicyID:  "testing-standards",
+			Binary:    npmBin,
+			Args:      []string{"test"},
+			Mandatory: true,
+		}
+		ev := cmdVal.Run(ctx, ValidationContext{
+			StageName:       vctx.StageName,
+			WorkDir:         vctx.WorkDir,
+			CompileRequired: true,
+		})
+		ev.PolicyVersion = "1.0.0"
+		ev.ToolOrCommand = "npm test"
+		return ev
+	}
+
+	base.Status = StatusNA
+	base.ToolOrCommand = "auto-detect"
+	base.Reason = "no recognized test manifest (go.mod or package.json) in generated directory"
+	return base
 }
 
 func minInt(a, b int) int {

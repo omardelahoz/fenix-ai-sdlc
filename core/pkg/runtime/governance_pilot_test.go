@@ -147,3 +147,81 @@ func TestGovernedPilot_SecretsValidatorBlocksTransition(t *testing.T) {
 		t.Errorf("expected report status Failed, got %s", report.Status)
 	}
 }
+
+func TestGovernedPipeline_RealCodeGenAndGoTestExecution(t *testing.T) {
+	systemRoot := filepath.Join("..", "..", "..", "fenix-system")
+	fdlPath := filepath.Join("..", "..", "..", "fenix-examples", "fdl", "todo-app.fdl")
+	agentList, err := agents.LoadAllAgents(filepath.Join(systemRoot, "agents"))
+	if err != nil {
+		t.Fatalf("LoadAllAgents failed: %v", err)
+	}
+	resolver, _, err := policies.NewPolicyResolver(systemRoot)
+	if err != nil {
+		t.Fatalf("NewPolicyResolver failed: %v", err)
+	}
+
+	k := kernel.NewKernel()
+	if err := k.Initialize(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer k.Shutdown(context.Background())
+
+	outDir := t.TempDir()
+	buildRes, err := RunBuild(fdlPath, outDir)
+	if err != nil {
+		t.Fatalf("RunBuild failed: %v", err)
+	}
+
+	prov := NewDryRunProvider()
+	reg := NewProcessorRegistry(k, prov)
+	engine := NewWDLEngine(k, reg, AutoApproveGateHandler).
+		WithOutputDir(outDir).
+		WithAgents(agentList).
+		WithPolicyResolver(resolver).
+		WithCodeGenContext(fdlPath, prov)
+
+	pipeline := &grammar.PipelineNode{
+		Name: "RealCodeAndTestE2E",
+		Stages: []*grammar.StageNode{
+			{
+				Name:      "Implementation",
+				Processor: &grammar.ProcessorNode{Name: "BackendProcessor"},
+			},
+			{
+				Name:         "Testing",
+				Dependencies: []string{"Implementation"},
+				Processor:    &grammar.ProcessorNode{Name: "TestProcessor"},
+			},
+		},
+	}
+
+	report, err := engine.ExecutePipeline(context.Background(), "E2EWorkflow", pipeline, ProcessorInput{
+		SourceArtifact: buildRes.Artifact,
+		IR:             buildRes.EngineeringIR,
+	})
+	if err != nil {
+		t.Fatalf("ExecutePipeline failed: %v", err)
+	}
+	if report.GeneratedDir == "" || len(report.GeneratedFiles) == 0 {
+		t.Fatalf("expected generated files on disk, got dir=%q files=%v", report.GeneratedDir, report.GeneratedFiles)
+	}
+
+	var foundAutoTest bool
+	for _, st := range report.Stages {
+		if st.StageName == "Testing" {
+			for _, pr := range st.Processors {
+				for _, ev := range pr.Validations {
+					if ev.ValidatorID == "AutoTestSuiteValidator" && ev.ControlID == "TST-01" {
+						foundAutoTest = true
+						if ev.Status != "PASS" {
+							t.Errorf("expected AutoTestSuiteValidator PASS, got %s (%s)", ev.Status, ev.Reason)
+						}
+					}
+				}
+			}
+		}
+	}
+	if !foundAutoTest {
+		t.Fatalf("expected AutoTestSuiteValidator evidence in Testing stage")
+	}
+}

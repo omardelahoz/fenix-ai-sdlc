@@ -99,6 +99,26 @@
     .empty-state { padding: 28px 18px; text-align: center; color: var(--muted); font-size: 0.88rem; border: 1px dashed var(--border); border-radius: 10px; }
     .err-box { margin-top: 8px; padding: 10px 12px; border-radius: 8px; background: rgba(239,68,68,0.14); border: 1px solid rgba(239,68,68,0.45); color: #fca5a5; font-size: 0.82rem; word-break: break-word; }
 
+    /* Governance & Validation Evidence Panel */
+    .gov-box { background: #0f1628; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; }
+    .gov-badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+    .gov-pill { display: inline-flex; align-items: center; gap: 5px; font-size: 0.75rem; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border); color: var(--text); }
+    .gov-pill.sha { color: var(--blue); border-color: rgba(56,189,248,0.35); }
+    .gov-pill.code { color: var(--green); border-color: rgba(34,197,94,0.35); }
+    .gov-details { margin-top: 6px; font-size: 0.78rem; color: var(--muted); }
+    .gov-details summary { cursor: pointer; color: var(--blue); font-weight: 600; }
+    .policy-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+    .policy-chip { font-size: 0.72rem; padding: 2px 7px; border-radius: 6px; background: rgba(56,189,248,0.1); border: 1px solid rgba(56,189,248,0.25); color: #bae6fd; font-family: ui-monospace, Consolas, monospace; }
+    .ev-table-wrap { overflow-x: auto; margin-top: 10px; }
+    .ev-table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
+    .ev-table th, .ev-table td { border-bottom: 1px solid var(--border); padding: 6px 8px; text-align: left; }
+    .ev-table th { color: var(--muted); font-weight: 600; font-size: 0.73rem; text-transform: uppercase; }
+    .ev-status { display: inline-block; padding: 2px 7px; border-radius: 999px; font-weight: 700; font-size: 0.7rem; white-space: nowrap; }
+    .ev-status.PASS { background: rgba(34,197,94,0.16); color: var(--green); }
+    .ev-status.FAIL { background: rgba(239,68,68,0.18); color: #fca5a5; }
+    .ev-status.NOTRUN { background: rgba(234,179,8,0.18); color: #fde047; }
+    .ev-status.NA { background: rgba(147,164,195,0.14); color: var(--muted); }
+
     /* Technical Mode Drawer */
     .tech-section { border: 1px solid var(--border); border-radius: 14px; background: var(--panel); overflow: hidden; }
     .tech-toggle { width: 100%; justify-content: space-between; background: var(--panel); color: var(--muted); padding: 14px 18px; border-radius: 0; font-size: 0.85rem; }
@@ -193,6 +213,7 @@
       <div id="gateBox" class="gate-box" style="display:none">
         <h3>⏸ Esta etapa requiere tu aprobación para continuar</h3>
         <p id="gateDesc"></p>
+        <div id="gateGovernanceSummary" style="margin-bottom:10px"></div>
         <div class="gate-controls">
           <input type="text" id="approverInput" placeholder="Tu rol (ej. TechLead)" />
           <input type="text" id="commentInput" placeholder="Comentarios, cambios que quieres pedir o motivo de rechazo..." />
@@ -204,6 +225,7 @@
         </div>
       </div>
 
+      <div id="stageGovernanceBox"></div>
       <div id="stageDeliverableTabs" class="tabs"></div>
       <div id="stageFeedbackBox"></div>
       <div id="artifactPreview" class="md-preview" style="display:none"></div>
@@ -467,13 +489,17 @@
         gateBox.style.display = 'block';
         const approvers = (rep.pending_gate.approvers || []).join(', ') || 'Revisor humano';
         document.getElementById('gateDesc').textContent =
-          `Revisa el entregable de "${humanStage(stage.stage_name)}" abajo. Si todo está bien, aprueba para continuar a la siguiente etapa; si quieres ajustar algo, escribe tus indicaciones y pulsa "Pedir cambios". (Aprobador esperado: ${approvers})`;
+          `Revisa el entregable y las evidencias reales de "${humanStage(stage.stage_name)}" abajo antes de decidir. (Aprobador esperado: ${approvers})`;
         if (!document.getElementById('approverInput').value && rep.pending_gate.approvers?.length) {
           document.getElementById('approverInput').value = rep.pending_gate.approvers[0];
         }
+        document.getElementById('gateGovernanceSummary').innerHTML = buildGovernancePillsHtml(stage, rep);
       } else {
         gateBox.style.display = 'none';
       }
+
+      // Render stage governance: policies applied (SHA-256) + real validation evidence table
+      document.getElementById('stageGovernanceBox').innerHTML = buildStageGovernanceHtml(stage, rep);
 
       // Error or Rejection feedback box
       const fbBox = document.getElementById('stageFeedbackBox');
@@ -507,6 +533,73 @@
             : `Esta etapa aún no tiene un documento legible (.md). Ejecuta el flujo para generarlo o revisa el Modo técnico abajo.`;
         }
       }
+    }
+
+    function statusCssClass(st) {
+      if (st === 'PASS') return 'PASS';
+      if (st === 'FAIL') return 'FAIL';
+      if (st === 'NOT RUN') return 'NOTRUN';
+      return 'NA';
+    }
+
+    function buildGovernancePillsHtml(stage, rep) {
+      const procs = stage.processors || [];
+      const pills = [];
+      procs.forEach(p => {
+        if (p.agent_id) {
+          pills.push(`<span class="gov-pill">🤖 ${escapeHtml(p.agent_id)}${p.agent_version ? ' v' + escapeHtml(p.agent_version) : ''}</span>`);
+        }
+        if (p.applied_policies && p.applied_policies.length > 0) {
+          const shaShort = p.policy_manifest_sha256 ? ` · SHA ${escapeHtml(p.policy_manifest_sha256.slice(0, 8))}` : '';
+          pills.push(`<span class="gov-pill sha">🛡 ${p.applied_policies.length} políticas verificadas${shaShort}</span>`);
+        }
+      });
+      if (rep.generated_dir && (stage.stage_name === 'Implementation' || stage.stage_name === 'Testing' || stage.stage_name === 'Review')) {
+        const count = (rep.generated_files || []).length;
+        pills.push(`<span class="gov-pill code">💾 Código real: ${escapeHtml(rep.generated_dir)} (${count} archivos)</span>`);
+      }
+      const allEv = procs.flatMap(p => p.validations || []);
+      if (allEv.length > 0) {
+        const passCnt = allEv.filter(e => e.status === 'PASS').length;
+        const failCnt = allEv.filter(e => e.status === 'FAIL').length;
+        pills.push(`<span class="gov-pill">🧪 Evidencias: ${passCnt} PASS${failCnt > 0 ? ' · ' + failCnt + ' FAIL' : ''} / ${allEv.length}</span>`);
+      }
+      return pills.length ? `<div class="gov-badges">${pills.join('')}</div>` : '';
+    }
+
+    function buildStageGovernanceHtml(stage, rep) {
+      const procs = stage.processors || [];
+      const pillsHtml = buildGovernancePillsHtml(stage, rep);
+      const allPolicies = Array.from(new Set(procs.flatMap(p => p.applied_policies || [])));
+      const allEv = procs.flatMap(p => (p.validations || []).map(ev => ({ ...ev, proc: p.processor_name })));
+      if (!pillsHtml && allPolicies.length === 0 && allEv.length === 0) return '';
+
+      let policiesHtml = '';
+      if (allPolicies.length > 0) {
+        policiesHtml = `<details class="gov-details">
+          <summary>Ver las ${allPolicies.length} políticas aplicadas en esta etapa</summary>
+          <div class="policy-chips">${allPolicies.map(p => `<span class="policy-chip">${escapeHtml(p)}</span>`).join('')}</div>
+        </details>`;
+      }
+
+      let evTableHtml = '';
+      if (allEv.length > 0) {
+        const rows = allEv.map(ev => `<tr>
+          <td><strong>${escapeHtml(ev.validator_id)}</strong></td>
+          <td><code>${escapeHtml(ev.control_id || '-')}</code></td>
+          <td><code>${escapeHtml(ev.tool_or_command || '-')}</code></td>
+          <td><span class="ev-status ${statusCssClass(ev.status)}">${escapeHtml(ev.status)}</span></td>
+          <td style="color:var(--muted)">${escapeHtml(ev.reason || '')}</td>
+        </tr>`).join('');
+        evTableHtml = `<div class="ev-table-wrap">
+          <table class="ev-table">
+            <thead><tr><th>Validador</th><th>Control</th><th>Herramienta / Comando</th><th>Estado</th><th>Evidencia / Motivo</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>`;
+      }
+
+      return `<div class="gov-box">${pillsHtml}${policiesHtml}${evTableHtml}</div>`;
     }
 
     async function openTechnicalArtifact(name) {

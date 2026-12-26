@@ -88,7 +88,9 @@ type WorkflowRunReport struct {
 	PipelineName   string                 `json:"pipeline_name"`
 	WDLPath        string                 `json:"wdl_path,omitempty"`
 	FDLPath        string                 `json:"fdl_path,omitempty"`
-	Status         string                 `json:"status"` // Completed, Suspended, Failed
+	GeneratedDir   string                 `json:"generated_dir,omitempty"`
+	GeneratedFiles []string               `json:"generated_files,omitempty"`
+	Status         string                 `json:"status"` // Completed, Suspended, Failed, Rejected
 	SuspendedStage string                 `json:"suspended_stage,omitempty"`
 	PendingGate    *PendingGateInfo       `json:"pending_gate,omitempty"`
 	StartedAt      time.Time              `json:"started_at"`
@@ -108,7 +110,12 @@ type WDLEngine struct {
 	kernel         *kernel.FenixKernel
 	registry       *ProcessorRegistry
 	gateHandler    GateHandler
+	provider       contracts.AIProvider
+	fdlPath        string
 	outDir         string
+	genMu          sync.Mutex
+	generatedDir   string
+	generatedFiles []string
 	eventSink      StageEventSink
 	agents         []*agents.AgentSpec
 	policies       []*policies.PolicySpec
@@ -164,6 +171,14 @@ func (e *WDLEngine) WithPolicyResolver(resolver *policies.PolicyResolver) *WDLEn
 // WithValidators overrides the executable validators run after each processor completes.
 func (e *WDLEngine) WithValidators(runners ...validators.ValidatorRunner) *WDLEngine {
 	e.validators = runners
+	return e
+}
+
+// WithCodeGenContext enables real source code emission during Implementation stages
+// and real test execution during Testing stages.
+func (e *WDLEngine) WithCodeGenContext(fdlPath string, provider contracts.AIProvider) *WDLEngine {
+	e.fdlPath = fdlPath
+	e.provider = provider
 	return e
 }
 
@@ -228,6 +243,12 @@ func (e *WDLEngine) executePipelineWithState(
 	if prior != nil {
 		report.WDLPath = prior.WDLPath
 		report.FDLPath = prior.FDLPath
+		report.GeneratedDir = prior.GeneratedDir
+		report.GeneratedFiles = append([]string(nil), prior.GeneratedFiles...)
+		if prior.GeneratedDir != "" {
+			e.generatedDir = prior.GeneratedDir
+			e.generatedFiles = append([]string(nil), prior.GeneratedFiles...)
+		}
 		report.StartedAt = prior.StartedAt
 		for _, st := range prior.Stages {
 			if st.Status == "Completed" {
@@ -286,6 +307,8 @@ func (e *WDLEngine) executePipelineWithState(
 				"stage": stage.Name,
 				"error": stageErr.Error(),
 			})
+			report.GeneratedDir = e.generatedDir
+			report.GeneratedFiles = append([]string(nil), e.generatedFiles...)
 			report.Status = "Failed"
 			report.CompletedAt = time.Now().UTC()
 			report.Duration = time.Since(start)
@@ -293,6 +316,8 @@ func (e *WDLEngine) executePipelineWithState(
 		}
 
 		if stageRec.Status == "Suspended" {
+			report.GeneratedDir = e.generatedDir
+			report.GeneratedFiles = append([]string(nil), e.generatedFiles...)
 			report.Status = "Suspended"
 			report.SuspendedStage = stage.Name
 			if stage.Gate != nil {
@@ -320,6 +345,8 @@ func (e *WDLEngine) executePipelineWithState(
 		})
 	}
 
+	report.GeneratedDir = e.generatedDir
+	report.GeneratedFiles = append([]string(nil), e.generatedFiles...)
 	report.Status = "Completed"
 	report.SuspendedStage = ""
 	report.PendingGate = nil
@@ -514,9 +541,42 @@ func (e *WDLEngine) executeSingleProcessor(ctx context.Context, procNode *gramma
 		}
 		if strings.TrimSpace(lastOut.Markdown) != "" && e.outDir != "" {
 			_ = os.MkdirAll(e.outDir, 0o755)
+			mdContent := lastOut.Markdown
+
+			// Real source code emission during Implementation stages when FDL is available.
+			if isCodeEmissionProcessor(procNode.Name) && e.fdlPath != "" {
+				genRes, genErr := RunGenerate(ctx, CodeGenOptions{
+					FDLPath:  e.fdlPath,
+					OutDir:   e.outDir,
+					Provider: e.provider,
+					Apply:    true,
+				})
+				if genErr != nil {
+					rec.Status = "Failed"
+					rec.Error = fmt.Sprintf("real code generation failed: %v", genErr)
+					e.emitEvent("processor.failed", map[string]any{
+						"processor": procNode.Name,
+						"error":     rec.Error,
+					})
+					return rec, genErr
+				}
+				e.genMu.Lock()
+				e.generatedDir = genRes.TargetDir
+				e.generatedFiles = nil
+				var fb strings.Builder
+				fb.WriteString("\n\n## Código Fuente Generado en Disco\n\n")
+				fmt.Fprintf(&fb, "- **Carpeta destino:** `%s`\n", genRes.TargetDir)
+				for _, ch := range genRes.Changes {
+					e.generatedFiles = append(e.generatedFiles, ch.Path)
+					fmt.Fprintf(&fb, "- `%s` (%s)\n", ch.Path, ch.Action)
+				}
+				e.genMu.Unlock()
+				mdContent += fb.String()
+			}
+
 			mdFilename := fmt.Sprintf("stage-%s.md", strings.ToLower(procNode.Name))
 			deliverableFullPath = filepath.Join(e.outDir, mdFilename)
-			if wErr := os.WriteFile(deliverableFullPath, []byte(lastOut.Markdown), 0o644); wErr == nil {
+			if wErr := os.WriteFile(deliverableFullPath, []byte(mdContent), 0o644); wErr == nil {
 				rec.DeliverableFile = mdFilename
 			}
 		}
@@ -526,17 +586,26 @@ func (e *WDLEngine) executeSingleProcessor(ctx context.Context, procNode *gramma
 	}
 
 	// Execute real, tool-backed validators and enforce quality gate readiness (never trust LLM prose).
-	if len(e.validators) > 0 {
+	e.genMu.Lock()
+	genDir := e.generatedDir
+	e.genMu.Unlock()
+
+	runners := append([]validators.ValidatorRunner(nil), e.validators...)
+	if isTestExecutionProcessor(procNode.Name) && genDir != "" {
+		runners = append(runners, &validators.AutoTestSuiteValidator{})
+	}
+	if len(runners) > 0 {
 		vctx := validators.ValidationContext{
 			StageName:         procNode.Name,
 			AgentID:           input.AgentID,
 			DeliverablePath:   deliverableFullPath,
-			CompileRequired:   compileRequired,
+			WorkDir:           genDir,
+			CompileRequired:   compileRequired || isTestExecutionProcessor(procNode.Name),
 			PolicyManifestSHA: manifestSHA,
 			ResolvedPolicies:  len(appliedPolicyIDs),
 		}
-		evidences := make([]validators.ValidationEvidence, 0, len(e.validators))
-		for _, runner := range e.validators {
+		evidences := make([]validators.ValidationEvidence, 0, len(runners))
+		for _, runner := range runners {
 			evidences = append(evidences, runner.Run(ctx, vctx))
 		}
 		rec.Validations = evidences
@@ -783,7 +852,8 @@ func RunWDL(ctx context.Context, opts WDLRunOptions) (*WorkflowRunReport, error)
 		WithEventSink(opts.EventSink).
 		WithAgents(agentList).
 		WithPolicies(policyList).
-		WithPolicyResolver(policyResolver)
+		WithPolicyResolver(policyResolver).
+		WithCodeGenContext(opts.FDLPath, opts.Provider)
 
 	report, runErr := engine.ExecutePipeline(ctx, wdlDoc.WorkflowName, pipeline, procInput)
 	if report != nil {
@@ -954,7 +1024,8 @@ func ResumeWDL(ctx context.Context, opts ResumeOptions) (*WorkflowRunReport, err
 		WithEventSink(opts.EventSink).
 		WithAgents(agentList).
 		WithPolicies(policyList).
-		WithPolicyResolver(policyResolver)
+		WithPolicyResolver(policyResolver).
+		WithCodeGenContext(prior.FDLPath, opts.Provider)
 
 	report, runErr := engine.executePipelineWithState(ctx, wdlDoc.WorkflowName, pipeline, procInput, &prior)
 	if report != nil {
@@ -979,4 +1050,14 @@ func persistWorkflowReport(outDir string, sourceArt *ir.EngineeringArtifact, rep
 			report.ArtifactPath = p
 		}
 	}
+}
+
+func isCodeEmissionProcessor(name string) bool {
+	n := strings.ToLower(strings.TrimSpace(name))
+	return n == "backendprocessor" || n == "developmentprocessor"
+}
+
+func isTestExecutionProcessor(name string) bool {
+	n := strings.ToLower(strings.TrimSpace(name))
+	return n == "testprocessor" || n == "qaprocessor"
 }
