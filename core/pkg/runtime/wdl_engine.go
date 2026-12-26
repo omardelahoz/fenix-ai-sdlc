@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -43,13 +44,14 @@ func SuspendOnGateHandler(ctx context.Context, stageName string, gate *grammar.G
 
 // ProcessorExecutionRecord captures the outcome of a single processor execution inside a stage.
 type ProcessorExecutionRecord struct {
-	ProcessorName string        `json:"processor_name"`
-	Status        string        `json:"status"`
-	Attempts      int           `json:"attempts"`
-	ArtifactID    string        `json:"artifact_id,omitempty"`
-	PackageID     string        `json:"package_id,omitempty"`
-	Duration      time.Duration `json:"duration"`
-	Error         string        `json:"error,omitempty"`
+	ProcessorName   string        `json:"processor_name"`
+	Status          string        `json:"status"`
+	Attempts        int           `json:"attempts"`
+	ArtifactID      string        `json:"artifact_id,omitempty"`
+	DeliverableFile string        `json:"deliverable_file,omitempty"`
+	PackageID       string        `json:"package_id,omitempty"`
+	Duration        time.Duration `json:"duration"`
+	Error           string        `json:"error,omitempty"`
 }
 
 // StageExecutionRecord captures the outcome of executing a WDL stage.
@@ -402,6 +404,13 @@ func (e *WDLEngine) executeSingleProcessor(ctx context.Context, procNode *gramma
 				_, _ = ir.WriteArtifact(e.outDir, filename, lastOut.Artifact)
 			}
 		}
+		if strings.TrimSpace(lastOut.Markdown) != "" && e.outDir != "" {
+			_ = os.MkdirAll(e.outDir, 0o755)
+			mdFilename := fmt.Sprintf("stage-%s.md", strings.ToLower(procNode.Name))
+			if wErr := os.WriteFile(filepath.Join(e.outDir, mdFilename), []byte(lastOut.Markdown), 0o644); wErr == nil {
+				rec.DeliverableFile = mdFilename
+			}
+		}
 		if lastOut.Handle != nil {
 			rec.PackageID = lastOut.Handle.PackageID
 		}
@@ -409,6 +418,7 @@ func (e *WDLEngine) executeSingleProcessor(ctx context.Context, procNode *gramma
 	e.emitEvent("processor.completed", map[string]any{
 		"processor":   procNode.Name,
 		"artifact_id": rec.ArtifactID,
+		"deliverable": rec.DeliverableFile,
 		"duration":    rec.Duration.String(),
 	})
 	return rec, nil
@@ -641,9 +651,11 @@ func RunWDL(ctx context.Context, opts WDLRunOptions) (*WorkflowRunReport, error)
 	return report, runErr
 }
 
-// ResumeOptions configures resuming a suspended WDL workflow after human gate approval.
+// ResumeOptions configures resuming a suspended WDL workflow after a human gate decision.
+// Decision may be "approve" (default), "reject", or "request_changes".
 type ResumeOptions struct {
 	ReportPath      string
+	Decision        string
 	ApprovedBy      string
 	Comment         string
 	Provider        contracts.AIProvider
@@ -688,16 +700,53 @@ func ResumeWDL(ctx context.Context, opts ResumeOptions) (*WorkflowRunReport, err
 		}
 	}
 
-	// Mark the suspended stage as Completed with the recorded approval decision.
-	for i := range prior.Stages {
-		if prior.Stages[i].StageName == prior.SuspendedStage && prior.Stages[i].Status == "Suspended" {
-			prior.Stages[i].Status = "Completed"
-			prior.Stages[i].Gate = &GateDecision{
-				Approved:   true,
-				ApprovedBy: approver,
-				Comment:    opts.Comment,
+	decision := strings.ToLower(strings.TrimSpace(opts.Decision))
+	if decision == "" {
+		decision = "approve"
+	}
+
+	outDir := filepath.Dir(opts.ReportPath)
+
+	// Handle explicit human rejection: record decision, stop pipeline cleanly.
+	if decision == "reject" {
+		for i := range prior.Stages {
+			if prior.Stages[i].StageName == prior.SuspendedStage && prior.Stages[i].Status == "Suspended" {
+				prior.Stages[i].Status = "Rejected"
+				prior.Stages[i].Gate = &GateDecision{
+					Approved:   false,
+					ApprovedBy: approver,
+					Comment:    opts.Comment,
+				}
+				break
 			}
-			break
+		}
+		prior.Status = "Rejected"
+		prior.PendingGate = nil
+		prior.CompletedAt = time.Now().UTC()
+		persistWorkflowReport(outDir, nil, &prior)
+		if opts.EventSink != nil {
+			opts.EventSink("gate.rejected", map[string]any{
+				"stage":       prior.SuspendedStage,
+				"approved_by": approver,
+				"comment":     opts.Comment,
+			})
+		}
+		return &prior, nil
+	}
+
+	// For "approve", mark the suspended stage as Completed so execution continues with downstream stages.
+	// For "request_changes", leave the suspended stage uncompleted so it re-executes with HumanFeedback.
+	if decision == "approve" {
+		for i := range prior.Stages {
+			if prior.Stages[i].StageName == prior.SuspendedStage && prior.Stages[i].Status == "Suspended" {
+				prior.Stages[i].Status = "Completed"
+				prior.Stages[i].Gate = &GateDecision{
+					Approved:   true,
+					ApprovedBy: approver,
+					Comment:    opts.Comment,
+				}
+				break
+			}
 		}
 	}
 
@@ -714,7 +763,6 @@ func ResumeWDL(ctx context.Context, opts ResumeOptions) (*WorkflowRunReport, err
 		return nil, err
 	}
 
-	outDir := filepath.Dir(opts.ReportPath)
 	var procInput ProcessorInput
 	if prior.FDLPath != "" {
 		buildRes, buildErr := RunBuild(prior.FDLPath, outDir)
@@ -737,6 +785,9 @@ func ResumeWDL(ctx context.Context, opts ResumeOptions) (*WorkflowRunReport, err
 			return nil, artErr
 		}
 		procInput = ProcessorInput{SourceArtifact: defaultArt, IR: defaultIR}
+	}
+	if decision == "request_changes" {
+		procInput.HumanFeedback = opts.Comment
 	}
 
 	k := kernel.NewKernel()

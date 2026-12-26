@@ -12,46 +12,75 @@
     }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
-    header { display: flex; justify-content: space-between; align-items: center; padding: 14px 24px; background: var(--panel); border-bottom: 1px solid var(--border); }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.1rem; }
-    .badge { padding: 3px 9px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; background: var(--panel-2); border: 1px solid var(--border); color: var(--muted); }
+    header { display: flex; justify-content: space-between; align-items: center; padding: 14px 24px; background: var(--panel); border-bottom: 1px solid var(--border); gap: 12px; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.08rem; }
+    .badge { padding: 3px 9px; border-radius: 999px; font-size: 0.74rem; font-weight: 600; background: var(--panel-2); border: 1px solid var(--border); color: var(--muted); }
     .badge.live { color: var(--green); border-color: rgba(34,197,94,0.4); }
-    .badge.running { color: var(--blue); border-color: rgba(56,189,248,0.5); }
-    .badge.suspended { color: var(--yellow); border-color: rgba(234,179,8,0.5); }
-    .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 14px 24px; background: #0f1524; border-bottom: 1px solid var(--border); }
-    select, input[type="text"] { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 0.85rem; }
-    button { background: var(--accent); color: #fff; border: none; border-radius: 8px; padding: 8px 14px; font-weight: 600; font-size: 0.85rem; cursor: pointer; }
+
+    .action-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 24px; background: #0f1524; border-bottom: 1px solid var(--border); }
+    .action-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .action-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .project-pill { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--border); font-size: 0.85rem; }
+    .project-pill strong { color: #fff; }
+    .options-drawer { display: none; flex-wrap: wrap; gap: 12px; align-items: center; padding: 12px 24px; background: #0d1322; border-bottom: 1px solid var(--border); font-size: 0.82rem; color: var(--muted); }
+    .options-drawer.open { display: flex; }
+
+    select, input[type="text"], textarea { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 0.84rem; font-family: inherit; }
+    button { background: var(--accent); color: #fff; border: none; border-radius: 8px; padding: 8px 14px; font-weight: 600; font-size: 0.84rem; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
     button.secondary { background: var(--panel-2); border: 1px solid var(--border); color: var(--text); }
     button.approve { background: var(--green); color: #052e16; }
-    button:hover { opacity: 0.92; }
-    main { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 18px; padding: 20px 24px; }
-    main > div { min-width: 0; }
-    @media (max-width: 960px) { main { grid-template-columns: minmax(0, 1fr); } }
-    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 18px; min-width: 0; overflow: hidden; }
-    .card h2 { margin: 0 0 12px; font-size: 0.95rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
-    .gate-banner { display: none; background: rgba(234,179,8,0.12); border: 1px solid rgba(234,179,8,0.5); border-radius: 12px; padding: 16px; margin-bottom: 18px; }
-    .gate-banner.visible { display: block; }
-    .dag { display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch; }
-    .stage { min-width: 170px; flex: 1; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; position: relative; }
-    .stage.Completed { border-color: var(--green); }
-    .stage.Suspended { border-color: var(--yellow); box-shadow: 0 0 12px rgba(234,179,8,0.2); }
-    .stage.Running { border-color: var(--blue); box-shadow: 0 0 12px rgba(56,189,248,0.25); }
-    .stage.Failed { border-color: var(--red); }
-    .stage-title { font-weight: 700; font-size: 0.9rem; margin-bottom: 6px; display: flex; justify-content: space-between; }
-    .pill { display: inline-block; font-size: 0.72rem; padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,0.06); margin: 2px 4px 2px 0; color: var(--muted); }
-    .feed { max-height: 360px; overflow-y: auto; font-family: ui-monospace, Consolas, monospace; font-size: 0.78rem; }
-    .feed-item { padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,0.05); }
-    .feed-type { color: var(--blue); font-weight: 600; }
-    .agent-card { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-bottom: 8px; }
-    .tabs { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
-    pre { background: #090d16; border: 1px solid var(--border); border-radius: 8px; padding: 12px; overflow-x: auto; overflow-y: auto; max-width: 100%; max-height: 460px; font-size: 0.8rem; white-space: pre; }
-    .viewer-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    button.changes { background: var(--blue); color: #082f49; }
+    button.reject { background: rgba(239,68,68,0.16); border: 1px solid rgba(239,68,68,0.55); color: #fca5a5; }
+    button:hover:not(:disabled) { opacity: 0.92; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    .container { max-width: 1380px; margin: 0 auto; padding: 20px 24px 80px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 18px; min-width: 0; overflow: hidden; }
+    .card-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+    .card h2 { margin: 0; font-size: 0.92rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+
+    .active-banner { background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.4); padding: 10px 14px; border-radius: 10px; margin-bottom: 16px; font-size: 0.86rem; display: none; }
+    .active-banner.visible { display: block; }
+
+    /* Master Stepper (DAG) */
+    .stepper { display: flex; align-items: stretch; gap: 8px; overflow-x: auto; padding-bottom: 6px; }
+    .step-arrow { display: flex; align-items: center; color: var(--border); font-size: 1.1rem; font-weight: 700; flex-shrink: 0; }
+    .stage { min-width: 175px; flex: 1; background: var(--panel-2); border: 1.5px solid var(--border); border-radius: 12px; padding: 12px 14px; cursor: pointer; transition: border-color 0.15s, transform 0.15s, box-shadow 0.15s; text-align: left; }
+    .stage:hover { border-color: var(--muted); transform: translateY(-1px); }
+    .stage.selected { border-color: var(--accent) !important; box-shadow: 0 0 0 2px rgba(249,115,22,0.28); background: #1e2942; }
+    .stage.Completed { border-color: rgba(34,197,94,0.55); }
+    .stage.Suspended { border-color: var(--yellow); box-shadow: 0 0 14px rgba(234,179,8,0.18); }
+    .stage.Running { border-color: var(--blue); box-shadow: 0 0 14px rgba(56,189,248,0.22); }
+    .stage.Failed, .stage.Rejected { border-color: rgba(239,68,68,0.65); }
+    .stage-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; }
+    .stage-num { font-size: 0.72rem; color: var(--muted); font-weight: 700; }
+    .stage-status { font-size: 0.72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,0.06); white-space: nowrap; }
+    .stage-status.Completed { color: var(--green); background: rgba(34,197,94,0.14); }
+    .stage-status.Suspended { color: var(--yellow); background: rgba(234,179,8,0.16); }
+    .stage-status.Running { color: var(--blue); background: rgba(56,189,248,0.16); }
+    .stage-status.Failed, .stage-status.Rejected { color: #fca5a5; background: rgba(239,68,68,0.16); }
+    .stage-name { font-weight: 700; font-size: 0.94rem; color: #fff; margin-bottom: 6px; }
+    .stage-meta { font-size: 0.76rem; color: var(--muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+    /* Gate Review Box inside Detail Panel */
+    .gate-box { background: rgba(234,179,8,0.1); border: 1px solid rgba(234,179,8,0.5); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+    .gate-box h3 { margin: 0 0 6px; font-size: 0.98rem; color: #fde047; }
+    .gate-box p { margin: 0 0 12px; font-size: 0.84rem; color: var(--text); line-height: 1.5; }
+    .gate-controls { display: grid; grid-template-columns: 200px 1fr; gap: 10px; margin-bottom: 10px; }
+    @media (max-width: 720px) { .gate-controls { grid-template-columns: 1fr; } }
+    .gate-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+    /* Detail Deliverable Viewer */
+    .tabs { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    .tab-btn { background: var(--panel-2); border: 1px solid var(--border); color: var(--muted); padding: 6px 12px; font-size: 0.8rem; border-radius: 8px; }
+    .tab-btn.active { background: rgba(249,115,22,0.16); border-color: var(--accent); color: #fff; }
     .mode-toggle { display: none; gap: 4px; background: var(--panel-2); padding: 3px; border-radius: 8px; border: 1px solid var(--border); }
     .mode-toggle.visible { display: inline-flex; }
-    .mode-toggle button { padding: 4px 10px; font-size: 0.78rem; background: transparent; color: var(--muted); border-radius: 6px; }
+    .mode-toggle button { padding: 4px 10px; font-size: 0.76rem; background: transparent; color: var(--muted); border-radius: 6px; }
     .mode-toggle button.active { background: var(--accent); color: #fff; }
-    .md-preview { background: #090d16; border: 1px solid var(--border); border-radius: 8px; padding: 18px 22px; overflow-x: auto; overflow-y: auto; max-width: 100%; max-height: 520px; font-size: 0.88rem; line-height: 1.6; display: none; overflow-wrap: break-word; }
-    .md-preview h1 { font-size: 1.4rem; margin: 0 0 12px; border-bottom: 1px solid var(--border); padding-bottom: 6px; color: #fff; }
+
+    .md-preview { background: #090d16; border: 1px solid var(--border); border-radius: 10px; padding: 20px 24px; overflow-x: auto; overflow-y: auto; max-width: 100%; max-height: 560px; font-size: 0.9rem; line-height: 1.65; overflow-wrap: break-word; }
+    .md-preview h1 { font-size: 1.38rem; margin: 0 0 12px; border-bottom: 1px solid var(--border); padding-bottom: 6px; color: #fff; }
     .md-preview h2 { font-size: 1.12rem; margin: 18px 0 8px; color: var(--blue); }
     .md-preview h3 { font-size: 0.98rem; margin: 14px 0 6px; color: var(--accent); }
     .md-preview h4 { font-size: 0.9rem; margin: 10px 0 4px; color: var(--text); }
@@ -61,30 +90,40 @@
     .md-preview code { background: var(--panel-2); padding: 2px 5px; border-radius: 4px; font-family: ui-monospace, Consolas, monospace; font-size: 0.82rem; color: #fbbf24; }
     .md-preview pre { background: #050811; margin: 10px 0; padding: 12px; border-radius: 8px; overflow-x: auto; max-width: 100%; white-space: pre; }
     .md-preview pre code { background: transparent; padding: 0; color: #cbd5e1; }
-    .md-preview table { display: block; width: max-content; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin: 12px 0; font-size: 0.82rem; }
+    .md-preview table { display: block; width: max-content; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin: 12px 0; font-size: 0.83rem; }
     .md-preview th, .md-preview td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; }
     .md-preview th { background: var(--panel-2); color: #fff; }
     .md-preview hr { border: none; border-top: 1px solid var(--border); margin: 14px 0; }
-    .active-banner { background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.4); padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; font-size: 0.85rem; display: none; }
-    .active-banner.visible { display: block; }
-    .err-box { margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: rgba(239,68,68,0.14); border: 1px solid rgba(239,68,68,0.4); color: #fca5a5; font-size: 0.74rem; word-break: break-word; }
-    .help-fab { position: fixed; right: 22px; bottom: 22px; z-index: 40; border-radius: 999px; padding: 10px 16px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); display: flex; align-items: center; gap: 6px; }
+    pre.raw-view { background: #090d16; border: 1px solid var(--border); border-radius: 10px; padding: 14px; overflow-x: auto; overflow-y: auto; max-width: 100%; max-height: 560px; font-size: 0.8rem; white-space: pre; margin: 0; display: none; }
+
+    .empty-state { padding: 28px 18px; text-align: center; color: var(--muted); font-size: 0.88rem; border: 1px dashed var(--border); border-radius: 10px; }
+    .err-box { margin-top: 8px; padding: 10px 12px; border-radius: 8px; background: rgba(239,68,68,0.14); border: 1px solid rgba(239,68,68,0.45); color: #fca5a5; font-size: 0.82rem; word-break: break-word; }
+
+    /* Technical Mode Drawer */
+    .tech-section { border: 1px solid var(--border); border-radius: 14px; background: var(--panel); overflow: hidden; }
+    .tech-toggle { width: 100%; justify-content: space-between; background: var(--panel); color: var(--muted); padding: 14px 18px; border-radius: 0; font-size: 0.85rem; }
+    .tech-body { display: none; padding: 16px 18px; border-top: 1px solid var(--border); }
+    .tech-body.open { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+    @media (max-width: 900px) { .tech-body.open { grid-template-columns: minmax(0, 1fr); } }
+    .feed { max-height: 280px; overflow-y: auto; font-family: ui-monospace, Consolas, monospace; font-size: 0.76rem; background: #090d16; border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+    .feed-item { padding: 5px 6px; border-bottom: 1px solid rgba(255,255,255,0.05); word-break: break-word; }
+    .feed-type { color: var(--blue); font-weight: 600; }
+    .agent-card { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; margin-bottom: 8px; font-size: 0.82rem; }
+
+    /* Spotlight Tour */
+    .help-fab { position: fixed; right: 22px; bottom: 22px; z-index: 40; border-radius: 999px; padding: 10px 16px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); }
     .tour-backdrop { position: fixed; inset: 0; z-index: 60; display: none; background: transparent; }
     .tour-backdrop.visible { display: block; }
-    .tour-spotlight { position: fixed; z-index: 61; border-radius: 10px; pointer-events: none; display: none; box-shadow: 0 0 0 9999px rgba(5,8,17,0.76), 0 0 0 2px var(--accent), 0 0 22px rgba(249,115,22,0.45); transition: top 0.25s ease, left 0.25s ease, width 0.25s ease, height 0.25s ease; }
+    .tour-spotlight { position: fixed; z-index: 61; border-radius: 10px; pointer-events: none; display: none; box-shadow: 0 0 0 9999px rgba(5,8,17,0.76), 0 0 0 2px var(--accent), 0 0 22px rgba(249,115,22,0.45); transition: all 0.24s ease; }
     .tour-spotlight.visible { display: block; }
     .tour-popover { position: fixed; z-index: 62; width: 350px; max-width: calc(100vw - 24px); background: var(--panel); border: 1px solid var(--accent); border-radius: 14px; padding: 16px 18px; box-shadow: 0 18px 44px rgba(0,0,0,0.65); display: none; transition: top 0.22s ease, left 0.22s ease; }
     .tour-popover.visible { display: block; }
     .tour-arrow { position: absolute; width: 14px; height: 14px; background: var(--panel); border: 1px solid var(--accent); transform: rotate(45deg); }
     .tour-arrow.top { top: -8px; border-right: none; border-bottom: none; }
     .tour-arrow.bottom { bottom: -8px; border-left: none; border-top: none; }
-    .tour-arrow.left { left: -8px; border-right: none; border-top: none; }
-    .tour-arrow.right { right: -8px; border-left: none; border-bottom: none; }
     .tour-step-badge { display: inline-block; font-size: 0.72rem; font-weight: 700; color: var(--accent); background: rgba(249,115,22,0.14); padding: 3px 9px; border-radius: 999px; margin-bottom: 8px; }
-    .tour-popover h3 { margin: 0 0 8px; font-size: 1.02rem; color: #fff; }
-    .tour-popover p { margin: 0 0 8px; color: var(--muted); line-height: 1.5; font-size: 0.85rem; }
-    .tour-popover ul { margin: 0 0 10px; padding-left: 18px; color: var(--text); font-size: 0.82rem; line-height: 1.5; }
-    .tour-popover code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; color: #fbbf24; font-size: 0.78rem; }
+    .tour-popover h3 { margin: 0 0 8px; font-size: 1rem; color: #fff; }
+    .tour-popover p { margin: 0 0 8px; color: var(--muted); line-height: 1.5; font-size: 0.84rem; }
     .tour-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); gap: 8px; }
     .tour-dots { display: flex; gap: 5px; }
     .tour-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--border); }
@@ -93,83 +132,105 @@
 </head>
 <body>
   <header>
-    <div class="brand">🔥 Fénix AI SDLC <span style="color:var(--muted);font-weight:400">Mission Control</span></div>
+    <div class="brand">🔥 Fénix AI SDLC <span style="color:var(--muted);font-weight:400">Workspace</span></div>
     <div style="display:flex;gap:8px;align-items:center">
-      <span id="wsBadge" class="badge">Workspace...</span>
-      <span id="sseBadge" class="badge live">● LIVE</span>
+      <span id="wsBadge" class="badge">Cargando...</span>
+      <span id="sseBadge" class="badge live">● En vivo</span>
       <button class="secondary" style="padding:5px 10px;font-size:0.78rem" onclick="openTour(0)">? Guía</button>
     </div>
   </header>
 
-  <div class="toolbar">
-    <span id="tourProviderGroup" style="display:inline-flex;align-items:center;gap:6px">
-      <label style="font-size:0.8rem;color:var(--muted)" title="Proveedor de IA: tu suscripción local (Antigravity/Codex), Ollama o modo sin IA (dry-run)">Motor de IA:</label>
-      <select id="providerSelect"></select>
-    </span>
-    <span id="tourEventGroup" style="display:inline-flex;align-items:center;gap:6px">
-      <label style="font-size:0.8rem;color:var(--muted)" title="Evento que dispara un flujo de trabajo definido en tus archivos .wdl">Flujo (Disparador):</label>
-      <select id="eventSelect"></select>
-    </span>
-    <span id="tourFdlGroup" style="display:inline-flex;align-items:center;gap:6px">
-      <label style="font-size:0.8rem;color:var(--muted)" title="Archivo .fdl que describe qué producto, features y requisitos construir">Producto (.fdl):</label>
-      <select id="fdlSelect"></select>
-    </span>
-    <label style="font-size:0.8rem;color:var(--muted)"><input type="checkbox" id="autoApprove" /> Auto-aprobar gates</label>
-    <button id="tourRunBtn" onclick="emitEvent()">▶ Ejecutar Pipeline</button>
-    <span id="tourCodeBtns" style="display:inline-flex;gap:8px">
-      <button class="secondary" onclick="generateCode(false)">⚙ Preview Código</button>
+  <div class="action-bar">
+    <div class="action-left">
+      <div id="projectSummary" class="project-pill">
+        <span>📦 Proyecto:</span>
+        <strong id="projectNameLabel">Detectando...</strong>
+        <span id="providerPill" class="badge">IA</span>
+      </div>
+      <button id="tourRunBtn" onclick="emitEvent()">▶ Iniciar Flujo</button>
+      <button id="tourOptionsBtn" class="secondary" onclick="toggleOptions()">⚙ Opciones</button>
+    </div>
+    <div id="tourCodeBtns" class="action-right">
+      <button class="secondary" onclick="generateCode(false)">👁 Preview Código</button>
       <button class="secondary" onclick="generateCode(true)">💾 Escribir Código</button>
-    </span>
-    <button class="secondary" onclick="refreshStatus()">↻</button>
+    </div>
   </div>
 
-  <main>
-    <div>
-      <div id="activeBanner" class="active-banner"></div>
+  <div id="optionsDrawer" class="options-drawer">
+    <label>Motor de IA: <select id="providerSelect" onchange="syncPills()"></select></label>
+    <label>Tipo de flujo: <select id="eventSelect"></select></label>
+    <label>Especificación (.fdl): <select id="fdlSelect" onchange="syncPills()"></select></label>
+    <label><input type="checkbox" id="autoApprove" /> Aprobar revisiones automáticamente</label>
+  </div>
 
-      <div id="gateBanner" class="gate-banner">
-        <div style="font-weight:700;margin-bottom:6px">⏸ Gate de Aprobación Humana Pendiente</div>
-        <div id="gateDetails" style="font-size:0.85rem;color:var(--muted);margin-bottom:10px"></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <input type="text" id="approverInput" placeholder="Tu rol (ej. SolutionArchitect)" />
-          <input type="text" id="commentInput" placeholder="Comentario opcional..." style="flex:1" />
-          <button class="approve" onclick="approveGate()">✓ Aprobar y Continuar</button>
-        </div>
+  <div class="container">
+    <div id="activeBanner" class="active-banner"></div>
+
+    <!-- MASTER: Pipeline Steps -->
+    <div id="dagCard" class="card">
+      <div class="card-header">
+        <h2>Progreso del Proyecto — haz clic en una etapa para revisar su entregable</h2>
+        <span id="pipelineStatusBadge" class="badge">Listo</span>
       </div>
-
-      <div id="dagCard" class="card">
-        <h2>Flujo del Pipeline (DAG)</h2>
-        <div id="dagContainer" class="dag">
-          <div style="color:var(--muted);font-size:0.85rem">Haz clic en "▶ Ejecutar Pipeline" para ver el flujo en vivo.</div>
-        </div>
-      </div>
-
-      <div id="artifactsCard" class="card">
-        <div class="viewer-header">
-          <h2 style="margin:0">Artefactos y Código Generado</h2>
-          <div id="mdModeToggle" class="mode-toggle">
-            <button id="btnPreview" class="active" onclick="setMdMode('preview')">Preview</button>
-            <button id="btnRaw" onclick="setMdMode('raw')">Raw</button>
-          </div>
-        </div>
-        <div id="artifactTabs" class="tabs"></div>
-        <div id="artifactPreview" class="md-preview"></div>
-        <pre id="artifactViewer">Selecciona un artefacto para inspeccionarlo.</pre>
+      <div id="dagContainer" class="stepper">
+        <div class="empty-state" style="width:100%">Pulsa <strong>▶ Iniciar Flujo</strong> para ejecutar las etapas del proyecto y revisar cada entregable aquí.</div>
       </div>
     </div>
 
-    <div>
-      <div id="feedCard" class="card">
-        <h2>Actividad en Vivo (EventBus SSE)</h2>
-        <div id="feedContainer" class="feed"></div>
+    <!-- DETAIL: Selected Stage Deliverable + Integrated Human Gate -->
+    <div id="detailCard" class="card">
+      <div class="card-header">
+        <div>
+          <h2 id="detailTitle">Entregable de la Etapa</h2>
+          <div id="detailSubtitle" style="font-size:0.82rem;color:var(--muted);margin-top:4px">Selecciona una etapa arriba para ver lo que generó.</div>
+        </div>
+        <div id="mdModeToggle" class="mode-toggle">
+          <button id="btnPreview" class="active" onclick="setMdMode('preview')">Preview</button>
+          <button id="btnRaw" onclick="setMdMode('raw')">Raw</button>
+        </div>
       </div>
 
-      <div id="agentsCard" class="card">
-        <h2>Agentes Disponibles</h2>
-        <div id="agentsContainer"></div>
+      <div id="gateBox" class="gate-box" style="display:none">
+        <h3>⏸ Esta etapa requiere tu aprobación para continuar</h3>
+        <p id="gateDesc"></p>
+        <div class="gate-controls">
+          <input type="text" id="approverInput" placeholder="Tu rol (ej. TechLead)" />
+          <input type="text" id="commentInput" placeholder="Comentarios, cambios que quieres pedir o motivo de rechazo..." />
+        </div>
+        <div class="gate-actions">
+          <button class="approve" onclick="submitGateDecision('approve')">✓ Aprobar y Continuar</button>
+          <button class="changes" onclick="submitGateDecision('request_changes')">✏️ Pedir cambios (Re-generar)</button>
+          <button class="reject" onclick="submitGateDecision('reject')">✕ Rechazar y Detener</button>
+        </div>
+      </div>
+
+      <div id="stageDeliverableTabs" class="tabs"></div>
+      <div id="stageFeedbackBox"></div>
+      <div id="artifactPreview" class="md-preview" style="display:none"></div>
+      <pre id="artifactViewer" class="raw-view"></pre>
+      <div id="detailEmpty" class="empty-state">Aún no hay entregables seleccionados. Ejecuta el flujo o haz clic en una etapa completada.</div>
+    </div>
+
+    <!-- TECHNICAL MODE (Collapsed by default) -->
+    <div id="techSection" class="tech-section">
+      <button class="tech-toggle" onclick="toggleTech()">
+        <span>🔧 Modo técnico (Logs en vivo, archivos JSON y agentes configurados)</span>
+        <span id="techChevron">▼ Mostrar</span>
+      </button>
+      <div id="techBody" class="tech-body">
+        <div style="min-width:0">
+          <h2 style="margin:0 0 8px;font-size:0.82rem;color:var(--muted);text-transform:uppercase">Actividad en Vivo (EventBus SSE)</h2>
+          <div id="feedContainer" class="feed"></div>
+          <h2 style="margin:14px 0 8px;font-size:0.82rem;color:var(--muted);text-transform:uppercase">Todos los archivos en _fenix/artifacts</h2>
+          <div id="allArtifactsTabs" class="tabs"></div>
+        </div>
+        <div style="min-width:0">
+          <h2 style="margin:0 0 8px;font-size:0.82rem;color:var(--muted);text-transform:uppercase">Agentes Disponibles</h2>
+          <div id="agentsContainer"></div>
+        </div>
       </div>
     </div>
-  </main>
+  </div>
 
   <button class="help-fab" onclick="openTour(0)">? Ayuda</button>
 
@@ -192,116 +253,63 @@
 
   <script>
     let currentStatus = null;
-    let currentArtifactName = '';
-    let currentArtifactContent = '';
+    let selectedStageName = null;
+    let activeFileName = '';
+    let activeFileContent = '';
     let mdViewMode = 'preview';
-
-    async function refreshStatus() {
-      const res = await fetch('/api/status');
-      currentStatus = await res.json();
-      render(currentStatus);
-    }
-
-    function render(st) {
-      const ws = st.workspace || {};
-      document.getElementById('wsBadge').textContent = `${ws.dir || ''} (${ws.version_token || 'n/a'})`;
-
-      const activeBanner = document.getElementById('activeBanner');
-      const runBtn = document.getElementById('tourRunBtn');
-      if (st.running) {
-        activeBanner.className = 'active-banner visible';
-        activeBanner.textContent = `🔵 Ejecutando automáticamente: Stage "${st.active_stage || 'iniciando...'}" — Processor: ${st.active_proc || '...'}`;
-        if (runBtn) { runBtn.disabled = true; runBtn.textContent = '⏳ Ejecutando...'; runBtn.style.opacity = '0.65'; }
-        startLivePoll();
-      } else {
-        activeBanner.className = 'active-banner';
-        if (runBtn) { runBtn.disabled = false; runBtn.textContent = '▶ Ejecutar Pipeline'; runBtn.style.opacity = '1'; }
-        stopLivePoll();
-      }
-
-      // Providers dropdown
-      const provSel = document.getElementById('providerSelect');
-      if (provSel.options.length === 0 && st.providers) {
-        st.providers.forEach(p => {
-          const opt = document.createElement('option');
-          opt.value = p.Name;
-          opt.textContent = `${p.Available ? '✓' : '✗'} ${p.Name} (${p.Mode})`;
-          if (p.Name === st.active_provider) opt.selected = true;
-          provSel.appendChild(opt);
-        });
-      }
-
-      // Events dropdown
-      const evSel = document.getElementById('eventSelect');
-      if (evSel.options.length === 0 && ws.events) {
-        ws.events.forEach(ev => {
-          const opt = document.createElement('option');
-          opt.value = ev; opt.textContent = ev;
-          evSel.appendChild(opt);
-        });
-      }
-
-      // FDL dropdown (show clean filename while keeping full path as value)
-      const fdlSel = document.getElementById('fdlSelect');
-      if (fdlSel.options.length === 0 && ws.fdl_files) {
-        ws.fdl_files.forEach(f => {
-          const opt = document.createElement('option');
-          opt.value = f;
-          opt.textContent = f.split(/[/\\]/).pop();
-          opt.title = f;
-          fdlSel.appendChild(opt);
-        });
-      }
-
-      // Pending Gate banner
-      const gateBanner = document.getElementById('gateBanner');
-      const rep = st.last_report;
-      if (rep && rep.status === 'Suspended' && rep.pending_gate) {
-        gateBanner.className = 'gate-banner visible';
-        document.getElementById('gateDetails').textContent =
-          `Stage "${rep.pending_gate.stage_name}" pausado en gate "${rep.pending_gate.gate_name}". Aprobadores: ${(rep.pending_gate.approvers || []).join(', ')}`;
-        if (!document.getElementById('approverInput').value && rep.pending_gate.approvers?.length) {
-          document.getElementById('approverInput').value = rep.pending_gate.approvers[0];
-        }
-      } else {
-        gateBanner.className = 'gate-banner';
-      }
-
-      // DAG Stages
-      const dag = document.getElementById('dagContainer');
-      if (rep && rep.stages && rep.stages.length > 0) {
-        dag.innerHTML = rep.stages.map(s => {
-          const procs = (s.processors || []).map(p => `<span class="pill">${p.processor_name} (${p.status})</span>`).join('');
-          const errs = (s.processors || []).filter(p => p.error).map(p => `<div class="err-box">${escapeHtml(p.error)}</div>`).join('');
-          const fanout = s.fanout_strategy ? `<div class="pill">fanout: ${s.fanout_strategy}</div>` : '';
-          const gate = s.gate ? `<div class="pill">gate: ${s.gate.approved ? '✓ ' + s.gate.approved_by : '⏸ pending'}</div>` : '';
-          return `<div class="stage ${s.status}">
-            <div class="stage-title"><span>${s.stage_name}</span><span>${s.status}</span></div>
-            ${fanout}${procs}${gate}${errs}
-          </div>`;
-        }).join('');
-      }
-
-      // Artifacts tabs
-      const tabs = document.getElementById('artifactTabs');
-      tabs.innerHTML = (st.artifacts || []).map(name =>
-        `<button class="secondary" onclick="loadArtifact('${name}')">${name}</button>`
-      ).join('');
-
-      // Live Feed
-      const feed = document.getElementById('feedContainer');
-      feed.innerHTML = (st.feed || []).slice().reverse().map(ev =>
-        `<div class="feed-item"><span class="feed-type">${ev.type}</span> ${JSON.stringify(ev.payload || {})}</div>`
-      ).join('');
-
-      // Agents
-      const agentsEl = document.getElementById('agentsContainer');
-      agentsEl.innerHTML = (st.agents || []).map(a =>
-        `<div class="agent-card"><strong>${a.Name}</strong> <span class="badge">${a.Role} v${a.Version}</span><div style="font-size:0.8rem;color:var(--muted);margin-top:4px">${a.Mission || ''}</div></div>`
-      ).join('') || '<div style="color:var(--muted);font-size:0.85rem">Sin agentes en fenix-system/agents</div>';
-    }
-
     let livePollTimer = null;
+
+    const STAGE_LABELS = {
+      Analysis: 'Análisis',
+      Discovery: 'Descubrimiento',
+      Requirements: 'Requisitos',
+      Design: 'Diseño y Arquitectura',
+      Architecture: 'Arquitectura',
+      Implementation: 'Implementación',
+      Development: 'Desarrollo',
+      Testing: 'Pruebas',
+      Review: 'Revisión',
+      Deployment: 'Despliegue'
+    };
+
+    const EVENT_LABELS = {
+      FeatureRequested: 'Nueva funcionalidad (flujo completo)',
+      ProductUpdated: 'Actualización de producto',
+      CodeCommitted: 'Revisión de cambios de código',
+      ReleaseRequested: 'Preparar lanzamiento'
+    };
+
+    const STATUS_LABELS = {
+      Completed: '✓ Listo',
+      Running: '⏳ En curso',
+      Suspended: '⏸ Tu revisión',
+      Failed: '✗ Error',
+      Rejected: '✕ Rechazado'
+    };
+
+    function humanStage(name) { return STAGE_LABELS[name] || name; }
+    function humanEvent(ev) { return EVENT_LABELS[ev] || ev; }
+    function humanStatus(st) { return STATUS_LABELS[st] || st; }
+    function humanProc(name) {
+      return (name || '').replace(/Processor$/i, '').replace(/([a-z])([A-Z])/g, '$1 $2');
+    }
+
+    function toggleOptions() {
+      document.getElementById('optionsDrawer').classList.toggle('open');
+    }
+    function toggleTech() {
+      const body = document.getElementById('techBody');
+      const open = body.classList.toggle('open');
+      document.getElementById('techChevron').textContent = open ? '▲ Ocultar' : '▼ Mostrar';
+    }
+    function syncPills() {
+      const fdlSel = document.getElementById('fdlSelect');
+      const provSel = document.getElementById('providerSelect');
+      const fdlLabel = fdlSel.options[fdlSel.selectedIndex]?.textContent || 'Sin especificar';
+      document.getElementById('projectNameLabel').textContent = fdlLabel.replace(/\.fdl$/i, '');
+      document.getElementById('providerPill').textContent = provSel.value || 'IA';
+    }
+
     function startLivePoll() {
       if (livePollTimer) return;
       livePollTimer = setInterval(() => refreshStatus(), 1500);
@@ -312,9 +320,246 @@
       livePollTimer = null;
     }
 
+    async function refreshStatus() {
+      const res = await fetch('/api/status');
+      currentStatus = await res.json();
+      render(currentStatus);
+    }
+
+    function render(st) {
+      const ws = st.workspace || {};
+      document.getElementById('wsBadge').textContent = ws.dir || 'Workspace';
+
+      // Populate hidden/options dropdowns once
+      const provSel = document.getElementById('providerSelect');
+      if (provSel.options.length === 0 && st.providers) {
+        st.providers.forEach(p => {
+          const opt = document.createElement('option');
+          opt.value = p.Name;
+          opt.textContent = `${p.Available ? '✓' : '✗'} ${p.Name} (${p.Mode})`;
+          if (p.Name === st.active_provider) opt.selected = true;
+          provSel.appendChild(opt);
+        });
+      }
+      const evSel = document.getElementById('eventSelect');
+      if (evSel.options.length === 0 && ws.events) {
+        ws.events.forEach(ev => {
+          const opt = document.createElement('option');
+          opt.value = ev;
+          opt.textContent = humanEvent(ev);
+          evSel.appendChild(opt);
+        });
+      }
+      const fdlSel = document.getElementById('fdlSelect');
+      if (fdlSel.options.length === 0 && ws.fdl_files) {
+        ws.fdl_files.forEach(f => {
+          const opt = document.createElement('option');
+          opt.value = f;
+          opt.textContent = f.split(/[/\\]/).pop();
+          opt.title = f;
+          fdlSel.appendChild(opt);
+        });
+      }
+      syncPills();
+
+      // Running state
+      const activeBanner = document.getElementById('activeBanner');
+      const runBtn = document.getElementById('tourRunBtn');
+      if (st.running) {
+        activeBanner.className = 'active-banner visible';
+        activeBanner.textContent = `🔵 Ejecutando automáticamente: ${humanStage(st.active_stage || 'iniciando...')} — ${humanProc(st.active_proc || 'procesando...')}`;
+        runBtn.disabled = true;
+        runBtn.textContent = '⏳ Ejecutando...';
+        startLivePoll();
+      } else {
+        activeBanner.className = 'active-banner';
+        runBtn.disabled = false;
+        runBtn.textContent = '▶ Iniciar Flujo';
+        stopLivePoll();
+      }
+
+      // Render Master Stepper
+      const rep = st.last_report;
+      const statusBadge = document.getElementById('pipelineStatusBadge');
+      const dag = document.getElementById('dagContainer');
+      if (rep && rep.stages && rep.stages.length > 0) {
+        statusBadge.textContent = humanStatus(rep.status);
+
+        // Auto-select suspended stage or latest stage if none selected
+        const suspended = rep.stages.find(s => s.status === 'Suspended');
+        if (!selectedStageName || !rep.stages.some(s => s.stage_name === selectedStageName)) {
+          selectedStageName = suspended ? suspended.stage_name : rep.stages[rep.stages.length - 1].stage_name;
+        } else if (suspended && !st.running && rep.status === 'Suspended' && activeFileName === '') {
+          selectedStageName = suspended.stage_name;
+        }
+
+        dag.innerHTML = rep.stages.map((s, idx) => {
+          const delivCount = getStageDeliverables(s, st.artifacts || []).length;
+          const isSel = s.stage_name === selectedStageName;
+          const arrow = idx > 0 ? '<div class="step-arrow">→</div>' : '';
+          const metaText = delivCount > 0
+            ? `📄 ${delivCount} ${delivCount === 1 ? 'documento' : 'documentos'}`
+            : (s.status === 'Running' ? 'Generando...' : 'Sin documento');
+          return `${arrow}<button type="button" class="stage ${s.status} ${isSel ? 'selected' : ''}" onclick="selectStage('${s.stage_name}')">
+            <div class="stage-top">
+              <span class="stage-num">PASO ${idx + 1}</span>
+              <span class="stage-status ${s.status}">${humanStatus(s.status)}</span>
+            </div>
+            <div class="stage-name">${humanStage(s.stage_name)}</div>
+            <div class="stage-meta"><span>${metaText}</span></div>
+          </button>`;
+        }).join('');
+
+        renderStageDetail(rep, st.artifacts || []);
+      } else {
+        statusBadge.textContent = 'Sin ejecutar';
+      }
+
+      // Technical Mode: Live Feed, All Artifacts, Agents
+      document.getElementById('feedContainer').innerHTML = (st.feed || []).slice().reverse().map(ev =>
+        `<div class="feed-item"><span class="feed-type">${ev.type}</span> ${escapeHtml(JSON.stringify(ev.payload || {}))}</div>`
+      ).join('') || '<div style="color:var(--muted)">Sin eventos aún.</div>';
+
+      document.getElementById('allArtifactsTabs').innerHTML = (st.artifacts || []).map(name =>
+        `<button class="tab-btn ${activeFileName === name ? 'active' : ''}" onclick="openTechnicalArtifact('${name}')">${name}</button>`
+      ).join('') || '<span style="color:var(--muted);font-size:0.8rem">Sin archivos aún.</span>';
+
+      document.getElementById('agentsContainer').innerHTML = (st.agents || []).map(a =>
+        `<div class="agent-card"><strong>${escapeHtml(a.Name)}</strong> <span class="badge">${escapeHtml(a.Role)} v${escapeHtml(a.Version)}</span><div style="color:var(--muted);margin-top:4px">${escapeHtml(a.Mission || '')}</div></div>`
+      ).join('') || '<div style="color:var(--muted);font-size:0.82rem">Sin agentes en fenix-system/agents</div>';
+    }
+
+    function getStageDeliverables(stage, allArtifacts) {
+      const files = [];
+      (stage.processors || []).forEach(p => {
+        if (p.deliverable_file) {
+          files.push({ label: humanProc(p.processor_name), file: p.deliverable_file });
+        } else {
+          const guessMd = `stage-${p.processor_name.toLowerCase()}.md`;
+          if (allArtifacts.includes(guessMd)) {
+            files.push({ label: humanProc(p.processor_name), file: guessMd });
+          } else if (p.processor_name === 'ArchitectureProcessor' && allArtifacts.includes('architecture-blueprint.md')) {
+            files.push({ label: 'Arquitectura', file: 'architecture-blueprint.md' });
+          }
+        }
+      });
+      return files;
+    }
+
+    function selectStage(stageName) {
+      selectedStageName = stageName;
+      activeFileName = '';
+      render(currentStatus);
+    }
+
+    function renderStageDetail(rep, allArtifacts) {
+      const stage = (rep.stages || []).find(s => s.stage_name === selectedStageName);
+      if (!stage) return;
+
+      document.getElementById('detailTitle').textContent = `Entregable: ${humanStage(stage.stage_name)}`;
+      const procs = (stage.processors || []).map(p => humanProc(p.processor_name)).join(', ');
+      document.getElementById('detailSubtitle').textContent =
+        `Estado: ${humanStatus(stage.status)}${procs ? ' · Generado por: ' + procs : ''}`;
+
+      // Gate box if this stage is suspended
+      const gateBox = document.getElementById('gateBox');
+      if (stage.status === 'Suspended' && rep.pending_gate && rep.pending_gate.stage_name === stage.stage_name) {
+        gateBox.style.display = 'block';
+        const approvers = (rep.pending_gate.approvers || []).join(', ') || 'Revisor humano';
+        document.getElementById('gateDesc').textContent =
+          `Revisa el entregable de "${humanStage(stage.stage_name)}" abajo. Si todo está bien, aprueba para continuar a la siguiente etapa; si quieres ajustar algo, escribe tus indicaciones y pulsa "Pedir cambios". (Aprobador esperado: ${approvers})`;
+        if (!document.getElementById('approverInput').value && rep.pending_gate.approvers?.length) {
+          document.getElementById('approverInput').value = rep.pending_gate.approvers[0];
+        }
+      } else {
+        gateBox.style.display = 'none';
+      }
+
+      // Error or Rejection feedback box
+      const fbBox = document.getElementById('stageFeedbackBox');
+      const errs = (stage.processors || []).filter(p => p.error).map(p => `<div class="err-box"><strong>${escapeHtml(humanProc(p.processor_name))}:</strong> ${escapeHtml(p.error)}</div>`).join('');
+      const rej = stage.status === 'Rejected' && stage.gate
+        ? `<div class="err-box"><strong>✕ Rechazado por ${escapeHtml(stage.gate.approved_by || 'usuario')}:</strong> ${escapeHtml(stage.gate.comment || 'Sin motivo especificado')}</div>`
+        : '';
+      fbBox.innerHTML = errs + rej;
+
+      // Deliverables tabs for this stage
+      const deliverables = getStageDeliverables(stage, allArtifacts);
+      const tabsEl = document.getElementById('stageDeliverableTabs');
+      if (deliverables.length > 0) {
+        tabsEl.innerHTML = deliverables.map(d =>
+          `<button class="tab-btn ${activeFileName === d.file ? 'active' : ''}" onclick="loadArtifact('${d.file}')">📄 ${escapeHtml(d.label)}</button>`
+        ).join('');
+        const targetFile = deliverables.some(d => d.file === activeFileName) ? activeFileName : deliverables[0].file;
+        if (activeFileName !== targetFile) {
+          loadArtifact(targetFile);
+        }
+      } else {
+        tabsEl.innerHTML = '';
+        if (!activeFileName) {
+          document.getElementById('mdModeToggle').classList.remove('visible');
+          document.getElementById('artifactPreview').style.display = 'none';
+          document.getElementById('artifactViewer').style.display = 'none';
+          const empty = document.getElementById('detailEmpty');
+          empty.style.display = 'block';
+          empty.textContent = stage.status === 'Running'
+            ? `⏳ Generando entregable de ${humanStage(stage.stage_name)}... se mostrará automáticamente al terminar.`
+            : `Esta etapa aún no tiene un documento legible (.md). Ejecuta el flujo para generarlo o revisa el Modo técnico abajo.`;
+        }
+      }
+    }
+
+    async function openTechnicalArtifact(name) {
+      await loadArtifact(name);
+      document.getElementById('detailCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    async function loadArtifact(name) {
+      const res = await fetch('/api/artifact?name=' + encodeURIComponent(name));
+      const data = await res.json();
+      activeFileName = name;
+      activeFileContent = data.content || data.error || '';
+      renderArtifactView();
+      // Update active tab styling
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('onclick')?.includes(`'${name}'`));
+      });
+    }
+
+    function setMdMode(mode) {
+      mdViewMode = mode;
+      document.getElementById('btnPreview').classList.toggle('active', mode === 'preview');
+      document.getElementById('btnRaw').classList.toggle('active', mode === 'raw');
+      renderArtifactView();
+    }
+
+    function renderArtifactView() {
+      const isMd = activeFileName.toLowerCase().endsWith('.md');
+      const toggle = document.getElementById('mdModeToggle');
+      const previewEl = document.getElementById('artifactPreview');
+      const rawEl = document.getElementById('artifactViewer');
+      const emptyEl = document.getElementById('detailEmpty');
+
+      emptyEl.style.display = 'none';
+      toggle.classList.toggle('visible', isMd);
+
+      if (isMd && mdViewMode === 'preview') {
+        previewEl.innerHTML = renderMarkdown(activeFileContent);
+        previewEl.style.display = 'block';
+        rawEl.style.display = 'none';
+      } else {
+        rawEl.textContent = activeFileContent;
+        rawEl.style.display = 'block';
+        previewEl.style.display = 'none';
+      }
+    }
+
     async function emitEvent() {
       const runBtn = document.getElementById('tourRunBtn');
-      if (runBtn) { runBtn.disabled = true; runBtn.textContent = '⏳ Iniciando...'; runBtn.style.opacity = '0.65'; }
+      runBtn.disabled = true;
+      runBtn.textContent = '⏳ Iniciando...';
+      selectedStageName = null;
+      activeFileName = '';
       await fetch('/api/emit', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
@@ -329,18 +574,28 @@
       setTimeout(refreshStatus, 200);
     }
 
-    async function approveGate() {
+    async function submitGateDecision(decision) {
+      const comment = document.getElementById('commentInput').value.trim();
+      if (decision === 'request_changes' && !comment) {
+        alert('Escribe en el campo de comentarios qué cambios quieres pedir antes de re-generar.');
+        document.getElementById('commentInput').focus();
+        return;
+      }
+      activeFileName = '';
       await fetch('/api/approve', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
+          decision,
           approved_by: document.getElementById('approverInput').value,
-          comment: document.getElementById('commentInput').value,
+          comment,
           provider: document.getElementById('providerSelect').value,
           auto_approve: document.getElementById('autoApprove').checked
         })
       });
-      setTimeout(refreshStatus, 250);
+      document.getElementById('commentInput').value = '';
+      startLivePoll();
+      setTimeout(refreshStatus, 200);
     }
 
     async function generateCode(apply) {
@@ -354,63 +609,32 @@
         })
       });
       const data = await res.json();
-      currentArtifactName = 'code-generate.json';
-      currentArtifactContent = JSON.stringify(data, null, 2);
+      activeFileName = 'code-preview.md';
+      const changes = data.changes || data.Changes || [];
+      if (changes.length > 0) {
+        activeFileContent = `# ${apply ? '💾 Código Escrito en Disco' : '👁 Vista Previa de Código a Generar'}\n\n` +
+          `Carpeta destino: \`${data.target_dir || data.TargetDir || '.'}\`\n\n` +
+          changes.map(c => `## \`${c.path || c.Path}\` (${c.action || c.Action || 'create'})\n\n\`\`\`\n${c.content || c.Content || ''}\n\`\`\``).join('\n\n');
+      } else {
+        activeFileName = 'code-generate.json';
+        activeFileContent = JSON.stringify(data, null, 2);
+      }
       renderArtifactView();
       refreshStatus();
     }
 
-    async function loadArtifact(name) {
-      const res = await fetch('/api/artifact?name=' + encodeURIComponent(name));
-      const data = await res.json();
-      currentArtifactName = name;
-      currentArtifactContent = data.content || data.error || '';
-      renderArtifactView();
-    }
-
-    function setMdMode(mode) {
-      mdViewMode = mode;
-      document.getElementById('btnPreview').classList.toggle('active', mode === 'preview');
-      document.getElementById('btnRaw').classList.toggle('active', mode === 'raw');
-      renderArtifactView();
-    }
-
-    function renderArtifactView() {
-      const isMd = currentArtifactName.toLowerCase().endsWith('.md');
-      const toggle = document.getElementById('mdModeToggle');
-      const previewEl = document.getElementById('artifactPreview');
-      const rawEl = document.getElementById('artifactViewer');
-
-      toggle.classList.toggle('visible', isMd);
-      if (isMd && mdViewMode === 'preview') {
-        previewEl.innerHTML = renderMarkdown(currentArtifactContent);
-        previewEl.style.display = 'block';
-        rawEl.style.display = 'none';
-      } else {
-        rawEl.textContent = currentArtifactContent;
-        rawEl.style.display = 'block';
-        previewEl.style.display = 'none';
-      }
-    }
-
     function escapeHtml(s) {
-      return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
-
     function inlineMd(s) {
       return escapeHtml(s)
         .replace(/`([^`]+)`/g, '<code>$1</code>')
         .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
         .replace(/\*([^*]+)\*/g, '<em>$1</em>');
     }
-
     function renderMarkdown(md) {
       const lines = md.replace(/\r\n/g, '\n').split('\n');
-      let html = '';
-      let inCode = false, codeBuf = [];
-      let inList = false, listTag = 'ul';
-      let inTable = false, tableRows = [];
-
+      let html = '', inCode = false, codeBuf = [], inList = false, listTag = 'ul', inTable = false, tableRows = [];
       const flushList = () => { if (inList) { html += `</${listTag}>`; inList = false; } };
       const flushTable = () => {
         if (!inTable) return;
@@ -421,11 +645,9 @@
           const tag = idx === 0 ? 'th' : 'td';
           t += '<tr>' + cells.map(c => `<${tag}>${inlineMd(c)}</${tag}>`).join('') + '</tr>';
         });
-        t += '</table>';
-        html += t;
+        html += t + '</table>';
         inTable = false; tableRows = [];
       };
-
       for (const line of lines) {
         if (line.trim().startsWith('```')) {
           flushList(); flushTable();
@@ -434,36 +656,17 @@
           continue;
         }
         if (inCode) { codeBuf.push(line); continue; }
-
-        if (/^\s*\|.*\|\s*$/.test(line)) {
-          flushList();
-          inTable = true;
-          tableRows.push(line.trim());
-          continue;
-        } else {
-          flushTable();
-        }
-
+        if (/^\s*\|.*\|\s*$/.test(line)) { flushList(); inTable = true; tableRows.push(line.trim()); continue; }
+        else flushTable();
         const trimmed = line.trim();
         if (trimmed === '') { flushList(); continue; }
         if (/^---+$/.test(trimmed)) { flushList(); html += '<hr />'; continue; }
-
         const h = trimmed.match(/^(#{1,4})\s+(.*)$/);
-        if (h) { flushList(); const lvl = h[1].length; html += `<h${lvl}>${inlineMd(h[2])}</h${lvl}>`; continue; }
-
+        if (h) { flushList(); html += `<h${h[1].length}>${inlineMd(h[2])}</h${h[1].length}>`; continue; }
         const ul = trimmed.match(/^[-*]\s+(.*)$/);
-        if (ul) {
-          if (!inList || listTag !== 'ul') { flushList(); listTag = 'ul'; html += '<ul>'; inList = true; }
-          html += `<li>${inlineMd(ul[1])}</li>`;
-          continue;
-        }
+        if (ul) { if (!inList || listTag !== 'ul') { flushList(); listTag = 'ul'; html += '<ul>'; inList = true; } html += `<li>${inlineMd(ul[1])}</li>`; continue; }
         const ol = trimmed.match(/^\d+\.\s+(.*)$/);
-        if (ol) {
-          if (!inList || listTag !== 'ol') { flushList(); listTag = 'ol'; html += '<ol>'; inList = true; }
-          html += `<li>${inlineMd(ol[1])}</li>`;
-          continue;
-        }
-
+        if (ol) { if (!inList || listTag !== 'ol') { flushList(); listTag = 'ol'; html += '<ol>'; inList = true; } html += `<li>${inlineMd(ol[1])}</li>`; continue; }
         flushList();
         html += `<p>${inlineMd(trimmed)}</p>`;
       }
@@ -472,59 +675,15 @@
       return html;
     }
 
-    // Interactive Spotlight Tour (speech-bubble pointing to each UI element)
+    // Spotlight Guided Tour
     const tourSteps = [
-      {
-        target: '#tourProviderGroup',
-        prefer: 'bottom',
-        title: '1. Motor de IA',
-        body: '<p>Elige qué IA ejecutará el trabajo: tus <strong>suscripciones locales</strong> (<code>antigravity-cli</code>, <code>codex-cli</code>, <code>claude-cli</code>), <code>ollama</code> o <code>dry-run</code> (sin IA, instantáneo para pruebas).</p>'
-      },
-      {
-        target: '#tourEventGroup',
-        prefer: 'bottom',
-        title: '2. Flujo (Disparador WDL)',
-        body: '<p>Es el evento que arranca un flujo automático de agentes (ej. <code>FeatureRequested</code> ejecuta análisis → requisitos → arquitectura → desarrollo).</p>'
-      },
-      {
-        target: '#tourFdlGroup',
-        prefer: 'bottom',
-        title: '3. Producto (.fdl)',
-        body: '<p>Es la especificación de <strong>qué</strong> quieres construir (pantallas, entidades y reglas de negocio), como <code>todo-app.fdl</code> o <code>booking-system.fdl</code>.</p>'
-      },
-      {
-        target: '#tourRunBtn',
-        prefer: 'bottom',
-        title: '4. Ejecutar el Pipeline',
-        body: '<p>Pulsa aquí para lanzar los agentes en tiempo real. Si activas <em>Auto-aprobar gates</em>, no se detendrá en revisiones humanas.</p>'
-      },
-      {
-        target: '#dagCard',
-        prefer: 'bottom',
-        title: '5. Flujo del Pipeline (DAG)',
-        body: '<p>Aquí ves cada etapa en vivo (<code>Running</code>, <code>Completed</code>, <code>Suspended</code> o <code>Failed</code>). Si una etapa requiere aprobación humana, aparecerá un banner amarillo para aprobarla en 1 clic.</p>'
-      },
-      {
-        target: '#artifactsCard',
-        prefer: 'top',
-        title: '6. Artefactos (Preview / Raw)',
-        body: '<p>Haz clic en cualquier documento generado (ej. <code>architecture-blueprint.md</code>) para leerlo formateado en <strong>Preview</strong> o como texto <strong>Raw</strong>.</p>'
-      },
-      {
-        target: '#tourCodeBtns',
-        prefer: 'bottom',
-        title: '7. Generar Código Real',
-        body: '<p><strong>⚙ Preview Código</strong> te muestra qué archivos se crearán sin tocar tu disco. <strong>💾 Escribir Código</strong> guarda los archivos reales en tu proyecto.</p>'
-      },
-      {
-        target: '#feedCard',
-        prefer: 'left',
-        title: '8. Actividad en Vivo y Agentes',
-        body: '<p>En esta columna ves en tiempo real cada evento del <strong>EventBus</strong> y los agentes configurados en tu proyecto. Puedes reabrir esta guía cuando quieras con <strong>? Ayuda</strong>.</p>'
-      }
+      { target: '#tourRunBtn', prefer: 'bottom', title: '1. Inicia tu flujo en 1 clic', body: '<p>Fénix detecta automáticamente tu proyecto y su flujo principal. Solo pulsa <strong>▶ Iniciar Flujo</strong> y observa el avance automático en vivo.</p>' },
+      { target: '#tourOptionsBtn', prefer: 'bottom', title: '2. Opciones avanzadas (opcional)', body: '<p>Si quieres cambiar de motor de IA (Antigravity, Codex, Dry-Run), cambiar de archivo de proyecto o activar auto-aprobación, todo está ordenado aquí.</p>' },
+      { target: '#dagCard', prefer: 'bottom', title: '3. Haz clic en cualquier etapa', body: '<p>Cada tarjeta muestra una fase del proyecto (Análisis, Diseño, Implementación, Pruebas, Revisión...). Haz clic en cualquiera para ver el documento que generó.</p>' },
+      { target: '#detailCard', prefer: 'top', title: '4. Revisa entregables y aprueba o pide cambios', body: '<p>Aquí lees cada documento en formato bonito (<strong>Preview</strong> o <strong>Raw</strong>). Cuando una etapa requiera tu aprobación, verás aquí mismo los botones <strong>Aprobar</strong>, <strong>Pedir cambios</strong> o <strong>Rechazar</strong>.</p>' },
+      { target: '#tourCodeBtns', prefer: 'bottom', title: '5. Genera el código real', body: '<p>Usa <strong>👁 Preview Código</strong> para revisar los archivos propuestos antes de guardarlos, y <strong>💾 Escribir Código</strong> cuando estés listo.</p>' }
     ];
-    let tourIdx = 0;
-    let tourActive = false;
+    let tourIdx = 0, tourActive = false;
 
     function openTour(idx) {
       tourActive = true;
@@ -534,20 +693,17 @@
       document.getElementById('tourPopover').classList.add('visible');
       renderTour();
     }
-
     function closeTour() {
       tourActive = false;
       document.getElementById('tourBackdrop').classList.remove('visible');
       document.getElementById('tourSpotlight').classList.remove('visible');
       document.getElementById('tourPopover').classList.remove('visible');
-      try { localStorage.setItem('fenix_tour_v2_seen', '1'); } catch (_) {}
+      try { localStorage.setItem('fenix_tour_v3_seen', '1'); } catch (_) {}
     }
-
     function stepTour(delta) {
       if (tourIdx + delta >= tourSteps.length) { closeTour(); return; }
       openTour(tourIdx + delta);
     }
-
     function renderTour() {
       const s = tourSteps[tourIdx];
       document.getElementById('tourBadge').textContent = `Paso ${tourIdx + 1} de ${tourSteps.length}`;
@@ -555,80 +711,40 @@
       document.getElementById('tourBody').innerHTML = s.body;
       document.getElementById('tourPrevBtn').style.visibility = tourIdx === 0 ? 'hidden' : 'visible';
       document.getElementById('tourNextBtn').textContent = tourIdx === tourSteps.length - 1 ? '¡Listo!' : 'Siguiente';
-      document.getElementById('tourDots').innerHTML = tourSteps.map((_, i) =>
-        `<span class="tour-dot ${i === tourIdx ? 'active' : ''}"></span>`
-      ).join('');
-
+      document.getElementById('tourDots').innerHTML = tourSteps.map((_, i) => `<span class="tour-dot ${i === tourIdx ? 'active' : ''}"></span>`).join('');
       const el = document.querySelector(s.target);
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-      }
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
       positionTour();
       setTimeout(positionTour, 260);
     }
-
     function positionTour() {
       if (!tourActive) return;
       const s = tourSteps[tourIdx];
       const el = document.querySelector(s.target);
+      if (!el) return;
       const spot = document.getElementById('tourSpotlight');
       const pop = document.getElementById('tourPopover');
       const arrow = document.getElementById('tourArrow');
-      if (!el) return;
-
       const r = el.getBoundingClientRect();
       const pad = 6;
-      const spotTop = Math.max(4, r.top - pad);
-      const spotLeft = Math.max(4, r.left - pad);
-      const spotW = Math.min(window.innerWidth - 8, r.width + pad * 2);
-      const spotH = Math.min(window.innerHeight - 8, r.height + pad * 2);
-
-      spot.style.top = spotTop + 'px';
-      spot.style.left = spotLeft + 'px';
-      spot.style.width = spotW + 'px';
-      spot.style.height = spotH + 'px';
-
+      spot.style.top = Math.max(4, r.top - pad) + 'px';
+      spot.style.left = Math.max(4, r.left - pad) + 'px';
+      spot.style.width = Math.min(window.innerWidth - 8, r.width + pad * 2) + 'px';
+      spot.style.height = Math.min(window.innerHeight - 8, r.height + pad * 2) + 'px';
       const popRect = pop.getBoundingClientRect();
-      const popW = popRect.width || 350;
-      const popH = popRect.height || 180;
-      const gap = 14;
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-
+      const popW = popRect.width || 350, popH = popRect.height || 170, gap = 14;
+      const vw = window.innerWidth, vh = window.innerHeight;
       let side = s.prefer || 'bottom';
-      if (side === 'left' && r.left - popW - gap < 12) side = 'bottom';
       if (side === 'bottom' && r.bottom + popH + gap > vh - 12) side = 'top';
       if (side === 'top' && r.top - popH - gap < 12) side = 'bottom';
-
-      let top = 0, left = 0;
+      let top = 0, left = Math.max(12, Math.min(vw - popW - 12, r.left + r.width / 2 - popW / 2));
       arrow.className = 'tour-arrow';
-      arrow.style.left = '';
-      arrow.style.top = '';
-
-      if (side === 'bottom') {
-        top = Math.min(vh - popH - 12, r.bottom + gap);
-        left = Math.max(12, Math.min(vw - popW - 12, r.left + r.width / 2 - popW / 2));
-        arrow.classList.add('top');
-        const ax = Math.max(18, Math.min(popW - 32, (r.left + r.width / 2) - left - 7));
-        arrow.style.left = ax + 'px';
-      } else if (side === 'top') {
-        top = Math.max(12, r.top - popH - gap);
-        left = Math.max(12, Math.min(vw - popW - 12, r.left + r.width / 2 - popW / 2));
-        arrow.classList.add('bottom');
-        const ax = Math.max(18, Math.min(popW - 32, (r.left + r.width / 2) - left - 7));
-        arrow.style.left = ax + 'px';
-      } else if (side === 'left') {
-        top = Math.max(12, Math.min(vh - popH - 12, r.top + r.height / 2 - popH / 2));
-        left = Math.max(12, r.left - popW - gap);
-        arrow.classList.add('right');
-        const ay = Math.max(18, Math.min(popH - 32, (r.top + r.height / 2) - top - 7));
-        arrow.style.top = ay + 'px';
-      }
-
+      if (side === 'bottom') { top = Math.min(vh - popH - 12, r.bottom + gap); arrow.classList.add('top'); }
+      else { top = Math.max(12, r.top - popH - gap); arrow.classList.add('bottom'); }
+      arrow.style.left = Math.max(18, Math.min(popW - 32, (r.left + r.width / 2) - left - 7)) + 'px';
       pop.style.top = top + 'px';
       pop.style.left = left + 'px';
     }
-
     window.addEventListener('resize', positionTour);
     window.addEventListener('scroll', positionTour, true);
     window.addEventListener('keydown', (e) => {
@@ -638,15 +754,14 @@
       else if (e.key === 'ArrowLeft' && tourIdx > 0) stepTour(-1);
     });
 
-    // Connect live SSE stream
     const es = new EventSource('/api/events');
     es.onmessage = () => refreshStatus();
-    es.onerror = () => { document.getElementById('sseBadge').textContent = '○ RECONNECTING'; };
-    es.onopen = () => { document.getElementById('sseBadge').textContent = '● LIVE'; };
+    es.onerror = () => { document.getElementById('sseBadge').textContent = '○ Reconectando'; };
+    es.onopen = () => { document.getElementById('sseBadge').textContent = '● En vivo'; };
 
     refreshStatus();
     try {
-      if (!localStorage.getItem('fenix_tour_v2_seen')) {
+      if (!localStorage.getItem('fenix_tour_v3_seen')) {
         setTimeout(() => openTour(0), 350);
       }
     } catch (_) {}

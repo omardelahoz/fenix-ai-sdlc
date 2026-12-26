@@ -122,23 +122,30 @@ func (s *Server) broadcast(evType string, payload map[string]any) {
 	case "processor.started":
 		if p, ok := payload["processor"].(string); ok {
 			s.activeProc = p
-			s.upsertLiveProcessorLocked(s.activeStage, p, "Running", "")
+			s.upsertLiveProcessorLocked(s.activeStage, p, "Running", "", "")
 		}
 	case "processor.completed":
 		if p, ok := payload["processor"].(string); ok {
-			s.upsertLiveProcessorLocked(s.activeStage, p, "Completed", "")
+			deliv, _ := payload["deliverable"].(string)
+			s.upsertLiveProcessorLocked(s.activeStage, p, "Completed", "", deliv)
 		}
 		s.activeProc = ""
 	case "processor.failed":
 		p, _ := payload["processor"].(string)
 		errMsg, _ := payload["error"].(string)
 		if p != "" {
-			s.upsertLiveProcessorLocked(s.activeStage, p, "Failed", errMsg)
+			s.upsertLiveProcessorLocked(s.activeStage, p, "Failed", errMsg, "")
 		}
 		s.activeProc = ""
 	case "gate.suspended":
 		if st, ok := payload["stage"].(string); ok {
 			s.upsertLiveStageLocked(st, "Suspended")
+		}
+		s.activeStage = ""
+		s.activeProc = ""
+	case "gate.rejected":
+		if st, ok := payload["stage"].(string); ok {
+			s.upsertLiveStageLocked(st, "Rejected")
 		}
 		s.activeStage = ""
 		s.activeProc = ""
@@ -179,7 +186,7 @@ func (s *Server) upsertLiveStageLocked(stageName, status string) {
 	})
 }
 
-func (s *Server) upsertLiveProcessorLocked(stageName, procName, status, errMsg string) {
+func (s *Server) upsertLiveProcessorLocked(stageName, procName, status, errMsg, deliverable string) {
 	if stageName == "" || procName == "" {
 		return
 	}
@@ -194,13 +201,17 @@ func (s *Server) upsertLiveProcessorLocked(stageName, procName, status, errMsg s
 				if errMsg != "" {
 					s.lastReport.Stages[i].Processors[j].Error = errMsg
 				}
+				if deliverable != "" {
+					s.lastReport.Stages[i].Processors[j].DeliverableFile = deliverable
+				}
 				return
 			}
 		}
 		s.lastReport.Stages[i].Processors = append(s.lastReport.Stages[i].Processors, runtime.ProcessorExecutionRecord{
-			ProcessorName: procName,
-			Status:        status,
-			Error:         errMsg,
+			ProcessorName:   procName,
+			Status:          status,
+			DeliverableFile: deliverable,
+			Error:           errMsg,
 		})
 		return
 	}
@@ -411,6 +422,7 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
+		Decision        string `json:"decision"`
 		ApprovedBy      string `json:"approved_by"`
 		Comment         string `json:"comment"`
 		Provider        string `json:"provider"`
@@ -418,6 +430,9 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
 		AutoApproveNext bool   `json:"auto_approve"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
+	if req.Decision == "" {
+		req.Decision = "approve"
+	}
 
 	prov, err := s.resolveProv(req.Provider, req.Model)
 	if err != nil {
@@ -446,13 +461,15 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
 			s.mu.Unlock()
 		}()
 
-		s.broadcast("gate.approved", map[string]any{
+		s.broadcast("gate.decision", map[string]any{
+			"decision":    req.Decision,
 			"approved_by": req.ApprovedBy,
 			"comment":     req.Comment,
 		})
 
 		rep, runErr := runtime.ResumeWDL(context.Background(), runtime.ResumeOptions{
 			ReportPath:      reportPath,
+			Decision:        req.Decision,
 			ApprovedBy:      req.ApprovedBy,
 			Comment:         req.Comment,
 			Provider:        prov,
