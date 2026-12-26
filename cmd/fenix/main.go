@@ -59,14 +59,14 @@ func printUsage() {
 	fmt.Println("  status              Show kernel status")
 	fmt.Println("  validate <paths...> Validate .fdl, .wdl, and .pmf files or directories")
 	fmt.Println("  build <file.fdl>    Compile an FDL file into a SPEC-110 EngineeringIR artifact")
-	fmt.Println("  run <file.fdl>      Run the end-to-end pipeline (FDL -> IR -> Kernel -> Architecture)")
+	fmt.Println("  run <file.fdl|wdl>  Run an FDL vertical slice or a WDL pipeline DAG")
 	fmt.Println("  help                Show this help message")
 	fmt.Println()
 	fmt.Println("Examples:")
 	fmt.Println("  fenix validate fenix-examples/")
 	fmt.Println("  fenix build fenix-examples/fdl/todo-app.fdl")
 	fmt.Println("  fenix run fenix-examples/fdl/todo-app.fdl --provider dry-run")
-	fmt.Println("  fenix run fenix-examples/fdl/todo-app.fdl --provider ollama --model llama3.1")
+	fmt.Println("  fenix run fenix-examples/wdl/feature-development.wdl --fdl fenix-examples/fdl/todo-app.fdl --auto-approve")
 }
 
 func handleInit() {
@@ -288,6 +288,10 @@ func handleRun(args []string) {
 	outDir := fs.String("out", filepath.Join("_fenix", "artifacts"), "Output directory for generated artifacts")
 	providerName := fs.String("provider", "dry-run", "AI provider: dry-run, ollama, claude")
 	model := fs.String("model", "", "Model name (optional, uses provider default)")
+	fdlInput := fs.String("fdl", "", "Optional FDL file to compile as input EngineeringIR for WDL runs")
+	pipelineName := fs.String("pipeline", "", "Specific WDL pipeline name to run (optional)")
+	eventName := fs.String("event", "", "WDL trigger event name to select pipeline (optional)")
+	autoApprove := fs.Bool("auto-approve", false, "Automatically approve WDL human approval gates")
 
 	filePath, flagArgs := extractPositionalArg(args)
 	_ = fs.Parse(flagArgs)
@@ -295,7 +299,7 @@ func handleRun(args []string) {
 		filePath = fs.Arg(0)
 	}
 	if filePath == "" {
-		fmt.Fprintln(os.Stderr, "Usage: fenix run <file.fdl> [--provider dry-run|ollama|claude] [--model <name>] [--out <dir>]")
+		fmt.Fprintln(os.Stderr, "Usage: fenix run <file.fdl|file.wdl> [--provider dry-run|ollama|claude] [--fdl <file.fdl>] [--pipeline <name>] [--event <name>] [--auto-approve] [--out <dir>]")
 		os.Exit(1)
 	}
 
@@ -303,6 +307,49 @@ func handleRun(args []string) {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "✗ Provider configuration error: %v\n", err)
 		os.Exit(1)
+	}
+
+	ext := strings.ToLower(filepath.Ext(filePath))
+	if ext == ".wdl" {
+		gateHandler := runtime.SuspendOnGateHandler
+		if *autoApprove {
+			gateHandler = runtime.AutoApproveGateHandler
+		}
+
+		fmt.Printf("Running WDL workflow %s (provider: %s, auto-approve: %v)...\n", filePath, provider.ProviderName(), *autoApprove)
+		report, runErr := runtime.RunWDL(context.Background(), runtime.WDLRunOptions{
+			WDLPath:      filePath,
+			FDLPath:      *fdlInput,
+			PipelineName: *pipelineName,
+			EventName:    *eventName,
+			OutDir:       *outDir,
+			Provider:     provider,
+			GateHandler:  gateHandler,
+		})
+		if runErr != nil {
+			fmt.Fprintf(os.Stderr, "✗ WDL execution failed: %v\n", runErr)
+			os.Exit(1)
+		}
+
+		fmt.Printf("✓ Workflow %q → Pipeline %q [%s] (%v)\n", report.WorkflowName, report.PipelineName, report.Status, report.Duration)
+		for _, st := range report.Stages {
+			extra := ""
+			if st.FanoutStrategy != "" {
+				extra = fmt.Sprintf(" [fanout: %s, %d processors]", st.FanoutStrategy, len(st.Processors))
+			}
+			if st.Gate != nil {
+				if st.Gate.Approved {
+					extra += fmt.Sprintf(" [gate approved by %s]", st.Gate.ApprovedBy)
+				} else {
+					extra += " [gate: SUSPENDED awaiting human approval]"
+				}
+			}
+			fmt.Printf("  • Stage %-18s %-10s (%v)%s\n", st.StageName, st.Status, st.Duration, extra)
+		}
+		if report.ArtifactPath != "" {
+			fmt.Printf("  Report Artifact: %s\n", report.ArtifactPath)
+		}
+		return
 	}
 
 	fmt.Printf("Running Fénix pipeline on %s (provider: %s)...\n", filePath, provider.ProviderName())

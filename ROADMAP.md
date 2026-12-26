@@ -183,9 +183,9 @@ Fase 5: Integración & CLI
 
 **Objetivo:** Implementar el pipeline de IRs y los Engineering Processors.
 
-### Fase 3.1: Engineering Runtime IR 🟡 PARCIAL
+### Fase 3.1: Engineering Runtime IR ✅ COMPLETADO (BASE)
 - [x] Implementar interfaz `Processor` (`core/pkg/runtime/processor.go`)
-- [ ] Implementar registro dinámico de Processors
+- [x] Implementar `ProcessorRegistry` con fallback genérico (`core/pkg/runtime/registry.go`)
 
 **Especificaciones:** [SPEC-100](fenix-docs/spec/series-100/100-engineering-runtime-ir.md)
 
@@ -204,11 +204,12 @@ Fase 5: Integración & CLI
 
 **Especificaciones:** [SPEC-100](fenix-docs/spec/series-100/100-engineering-runtime-ir.md)
 
-### Fase 3.4: Pipeline Engine 🟡 PARCIAL
+### Fase 3.4: Pipeline Engine ✅ COMPLETADO (BASE)
 - [x] Implementar Vertical Slice `RunBuild` y `RunPipeline` (`core/pkg/runtime/pipeline.go`)
-- [ ] Implementar `RuntimePipelineEngine` para grafos WDL (ordenamiento topológico por `depends`)
-- [ ] Implementar fan-out/fan-in y gates
-- [ ] Implementar manejo avanzado de retries y recuperación
+- [x] Implementar `WDLEngine` para grafos WDL con ordenamiento topológico por `depends` (`core/pkg/runtime/wdl_engine.go`)
+- [x] Implementar `fanout` paralelo (`wait-all`, `wait-first`, `quorum`), `retry` y `gate` (suspensión/aprobación)
+- [x] Persistir snapshot de ejecución (`workflow-run.json`) y exponer `fenix run <file.wdl>`
+- [ ] Implementar reanudación persistente de workflows suspendidos en gates
 
 **Especificaciones:** [SPEC-103](fenix-docs/spec/series-100/103-runtime-pipeline-engine.md)
 
@@ -219,15 +220,15 @@ Fase 5: Integración & CLI
 
 **Especificaciones:** [SPEC-110](fenix-docs/spec/series-100/110-engineering-artifact-model.md)
 
-### Fase 3.6: Testing del Engineering Runtime 🟡 PARCIAL
+### Fase 3.6: Testing del Engineering Runtime ✅ COMPLETADO (BASE)
 - [x] Tests deterministas de `EngineeringIR` y hashing (`core/pkg/ir/ir_test.go`)
 - [x] Tests E2E del Vertical Slice con `DryRunProvider`, `mockAIProvider` y manejo de fallos (`core/pkg/runtime/runtime_test.go`)
-- [ ] Tests de pipeline DAG multi-stage WDL
+- [x] Tests de pipeline DAG multi-stage WDL (`feature-development.wdl`, `standard-saas-development.wdl`, `quorum`, `wait-first`, `gate`, `retry`) (`core/pkg/runtime/wdl_engine_test.go`)
 
 **Hitos:**
 - ✅ FDL puede compilarse a `EngineeringIR` (SPEC-102/110)
 - ✅ `ArchitectureProcessor` ejecuta vía `FenixKernel` + `AIProvider` generando `ArchitectureIR` y blueprint Markdown
-- ⬜ Pipeline DAG completo de WDL ejecutando múltiples Processors
+- ✅ Pipeline DAG completo de WDL ejecutando múltiples Processors en paralelo (`fanout`) y respetando `gates`
 
 ---
 
@@ -419,7 +420,7 @@ Fase 5: Integración & CLI
 |------|--------|----------|
 | **Fase 1: Kernel** | 🟢 Completada (incluye ejecución real con `TaskExecutor`) | 95% |
 | **Fase 2: Language System** | 🟡 Lexer + Gramáticas FDL/WDL/PMF + Validación base + Golden tests | 60% |
-| **Fase 3: Engineering Runtime** | 🟡 EngineeringIR + Artifact ABI + `ArchitectureProcessor` + Vertical Slice E2E | 40% |
+| **Fase 3: Engineering Runtime** | 🟡 EngineeringIR + Artifact ABI + `WDLEngine` (DAG/fanout/gates) + `ArchitectureProcessor` | 70% |
 | **Fase 4: Compiler Host** | 🔴 No iniciado | 0% |
 | **Fase 5: Integración & CLI** | 🟡 CLI (`init`/`execute`/`status`/`validate`/`build`/`run`) + 3 AI Adapters | 65% |
 | **Fase 6: Polish** | 🟡 CI con GitHub Actions configurado | 15% |
