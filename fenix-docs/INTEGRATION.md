@@ -1,8 +1,8 @@
-# 🔌 Integración con Providers de IA
+# 🔌 Integración con Providers de IA (Suscripciones, Locales y API Keys)
 
 ## Visión General
 
-Fénix utiliza una arquitectura de **adapters** para integrarse con diferentes proveedores de IA. Esto permite cambiar entre Claude, Antigravity, OpenAI, Gemini, o modelos locales sin modificar el código de Fénix ni tus archivos FDL/WDL.
+Fénix utiliza una arquitectura de **adapters** (`contracts.AIProvider`) que soporta tanto **suscripciones personales/empresariales vía CLIs oficiales** (sin API keys) como **modelos locales** y **APIs HTTP por API Key**, sin modificar tus archivos FDL/WDL/PMF (ver [ADR-0018](adr/0018-provider-auth-and-subscriptions.md)).
 
 ## Arquitectura de Integración
 
@@ -12,13 +12,53 @@ Fénix Runtime (Kernel)
          ▼
   AIProvider Interface
          │
-    ┌────┴────┬────────┬────────┐
-    │         │        │        │
-Claude Adapter  Antigravity  OpenAI  Local LLM
-    │         │        │        │
-    ▼         ▼        ▼        ▼
-  Claude API  Antigravity  OpenAI  Ollama/llama.cpp
+    ┌────┼───────────────┬──────────────┐
+    │    │               │              │
+CLIBridgeAdapter   OllamaAdapter   HTTP Adapters (Claude, OpenAI, Gemini, Antigravity)
+(Suscripciones)      (Local)             (API Keys / CI)
+    │
+    ├─→ codex-cli  (ChatGPT Plus/Pro — codex login)
+    ├─→ claude-cli (Claude Pro/Max  — claude login)
+    ├─→ gemini-cli (Google / Gemini — gemini)
+    └─→ custom-cli (cualquier CLI en fenix.json)
 ```
+
+## 🔑 Modo 1: Suscripciones (CLI Bridge — Recomendado en Local)
+
+Fénix delega la autenticación al CLI oficial instalado y autenticado en tu máquina, pasando el `EngineeringIR` normalizado por `stdin`:
+
+```bash
+# Detectar CLIs de suscripción y providers disponibles
+fenix providers
+
+# Configurar tu suscripción como provider por defecto
+fenix providers use codex-cli --global     # ChatGPT Plus/Pro
+fenix providers use claude-cli --global    # Claude Pro/Max
+fenix providers use gemini-cli --global    # Google / Gemini
+
+# Ejecutar sin pasar API keys
+fenix run fenix-examples/fdl/todo-app.fdl
+```
+
+### Configuración de un CLI personalizado (`custom-cli`)
+
+En `./fenix.json` o `~/.fenix/config.json`:
+
+```json
+{
+  "default_provider": "custom-cli",
+  "default_model": "mi-modelo",
+  "custom_cli": {
+    "binary": "agy",
+    "args": ["-p"],
+    "model_flag": "--model"
+  }
+}
+```
+
+---
+
+## 💻 Modo 2 y 3: Interfaces, Local (Ollama) y API Keys (HTTP)
 
 ## Interfaces
 
