@@ -32,12 +32,14 @@ As Fénix AI SDLC moved from a compiler/runtime prototype to a governed multi-ag
   - Blocks governed execution immediately if any required policy is missing or tampered.
 - Exposed via CLI as **`fenix policy verify [dir]`**.
 
-### 3. Executable Validators & Structured Evidence (`core/pkg/validators`)
+### 3. Executable Validators, Real Code/Test Execution & Self-Healing Loop (`core/pkg/validators`, `core/pkg/runtime`)
 - Introduces `ValidatorRunner`, `ValidationEvidence`, and semantic states: `PASS`, `FAIL`, `NOT RUN`, and `N/A` (which **requires an explicit `Reason`**).
-- Built-in runners: `PolicyResolutionValidator` (`QG-06`), `DeliverableExistsValidator` (`QG-01`), `SecretsScanValidator` (`SEC-02`), and `CommandValidator` (for real `go build` / `go test` execution).
-- Integrated into `WDLEngine` (`core/pkg/runtime/wdl_engine.go`): every `ProcessorExecutionRecord` records `agent_version`, `policy_manifest_sha256`, `applied_policies`, `policy_tokens_est`, and `validations`; `EvaluateGateReadiness` blocks stage transitions on any mandatory `FAIL`, `NOT RUN`, or unjustified `N/A`.
+- Built-in runners: `PolicyResolutionValidator` (`QG-06`), `DeliverableExistsValidator` (`QG-01`), `SecretsScanValidator` (`SEC-02`), `CommandValidator`, and **`AutoTestSuiteValidator`** (`TST-01`, automatically running `go test -cover ./...` with `GOWORK=off` or `npm test` against the generated code directory).
+- **Real Code Emission inside WDL:** Implementation stages (`BackendProcessor` / `DevelopmentProcessor`) invoke `RunGenerate(..., Apply: true)` to write real source files to `_fenix/generated/<product>/` and link `generated_dir` / `generated_files` into `WorkflowRunReport`.
+- **Self-Healing Loop (Bounded Auto-Repair):** When `AutoTestSuiteValidator` reports `FAIL` in a Testing stage, `WDLEngine` feeds the exact compiler/test failure output (`RepairError`) back into code generation and re-runs the real test suite (up to `maxHealAttempts = 2`). If tests still fail after all attempts, the orchestrator blocks the stage cleanly (`Failed`).
+- **Dashboard Visibility (`core/pkg/ui`):** Each stage detail panel and Human Approval Gate renders verified policy badges (SHA-256), generated code paths, self-healing attempt counts, and the structured `ValidationEvidence` table (`PASS / FAIL / NOT RUN / N/A`).
 
 ## Consequences
 
-- **Positive:** Deterministic, auditable governance with zero Python runtime dependency; full backward compatibility for unbound/custom project agents; zero prompt duplication per execution.
-- **Follow-up:** Expand `CommandValidator` bindings to run language-specific build/test/coverage suites automatically against generated code directories, and surface policy/validation evidence in the upcoming UX/UI redesign (Dashboard, Requests, Deliverables, Approvals).
+- **Positive:** Deterministic, auditable governance with zero Python runtime dependency; real build/test verification inside the pipeline with bounded self-healing; full transparency at Human Gates; backward compatibility for unbound/custom project agents.
+- **Follow-up:** Surface policy/validation evidence and natural-language requests across the full 5-screen product UX/UI redesign.

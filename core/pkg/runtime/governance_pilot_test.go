@@ -225,3 +225,113 @@ func TestGovernedPipeline_RealCodeGenAndGoTestExecution(t *testing.T) {
 		t.Fatalf("expected AutoTestSuiteValidator evidence in Testing stage")
 	}
 }
+
+type selfHealingMockProvider struct {
+	sawRepairPrompt bool
+}
+
+func (p *selfHealingMockProvider) Chat(_ context.Context, prompt contracts.Prompt) (contracts.Response, error) {
+	// If this is a CodeEmitter prompt: return broken test on first attempt, fixed code on repair attempt.
+	if strings.Contains(prompt.SystemMessage, "Code Emitter") {
+		if strings.Contains(prompt.UserMessage, "Self-Healing Attempt 1") {
+			p.sawRepairPrompt = true
+			fixedBundle := `{
+  "product_name": "SelfHealApp",
+  "summary": "Fixed Add function",
+  "files": [
+    {"path": "go.mod", "language": "go", "purpose": "module", "content": "module example.com/selfheal\n\ngo 1.22\n"},
+    {"path": "calc.go", "language": "go", "purpose": "calc", "content": "package selfheal\n\nfunc Add(a, b int) int { return a + b }\n"},
+    {"path": "calc_test.go", "language": "go", "purpose": "tests", "content": "package selfheal\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) { if Add(2, 3) != 5 { t.Fatalf(\"got %d, want 5\", Add(2, 3)) } }\n"}
+  ]
+}`
+			return contracts.Response{Text: fixedBundle, Model: "heal-mock", FinishReason: "stop", TokenCount: 50}, nil
+		}
+		brokenBundle := `{
+  "product_name": "SelfHealApp",
+  "summary": "Initial buggy implementation",
+  "files": [
+    {"path": "go.mod", "language": "go", "purpose": "module", "content": "module example.com/selfheal\n\ngo 1.22\n"},
+    {"path": "calc.go", "language": "go", "purpose": "calc", "content": "package selfheal\n\nfunc Add(a, b int) int { return a - b }\n"},
+    {"path": "calc_test.go", "language": "go", "purpose": "tests", "content": "package selfheal\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) { if Add(2, 3) != 5 { t.Fatalf(\"got %d, want 5\", Add(2, 3)) } }\n"}
+  ]
+}`
+		return contracts.Response{Text: brokenBundle, Model: "heal-mock", FinishReason: "stop", TokenCount: 50}, nil
+	}
+	return contracts.Response{Text: "# Stage Output\n\nCompleted cleanly.", Model: "heal-mock", FinishReason: "stop", TokenCount: 20}, nil
+}
+
+func (p *selfHealingMockProvider) Stream(_ context.Context, _ contracts.Prompt) (<-chan string, error) {
+	ch := make(chan string, 1)
+	close(ch)
+	return ch, nil
+}
+func (p *selfHealingMockProvider) ProviderName() string    { return "heal-mock" }
+func (p *selfHealingMockProvider) AvailableModels() []string { return []string{"heal-mock"} }
+
+func TestGovernedPipeline_SelfHealingFixesFailingGoTests(t *testing.T) {
+	systemRoot := filepath.Join("..", "..", "..", "fenix-system")
+	fdlPath := filepath.Join("..", "..", "..", "fenix-examples", "fdl", "todo-app.fdl")
+	agentList, err := agents.LoadAllAgents(filepath.Join(systemRoot, "agents"))
+	if err != nil {
+		t.Fatalf("LoadAllAgents failed: %v", err)
+	}
+	resolver, _, err := policies.NewPolicyResolver(systemRoot)
+	if err != nil {
+		t.Fatalf("NewPolicyResolver failed: %v", err)
+	}
+
+	k := kernel.NewKernel()
+	if err := k.Initialize(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer k.Shutdown(context.Background())
+
+	outDir := t.TempDir()
+	buildRes, err := RunBuild(fdlPath, outDir)
+	if err != nil {
+		t.Fatalf("RunBuild failed: %v", err)
+	}
+
+	prov := &selfHealingMockProvider{}
+	reg := NewProcessorRegistry(k, prov)
+	engine := NewWDLEngine(k, reg, AutoApproveGateHandler).
+		WithOutputDir(outDir).
+		WithAgents(agentList).
+		WithPolicyResolver(resolver).
+		WithCodeGenContext(fdlPath, prov).
+		WithMaxHealAttempts(2)
+
+	pipeline := &grammar.PipelineNode{
+		Name: "SelfHealingE2E",
+		Stages: []*grammar.StageNode{
+			{Name: "Implementation", Processor: &grammar.ProcessorNode{Name: "BackendProcessor"}},
+			{Name: "Testing", Dependencies: []string{"Implementation"}, Processor: &grammar.ProcessorNode{Name: "TestProcessor"}},
+		},
+	}
+
+	report, err := engine.ExecutePipeline(context.Background(), "HealWorkflow", pipeline, ProcessorInput{
+		SourceArtifact: buildRes.Artifact,
+		IR:             buildRes.EngineeringIR,
+	})
+	if err != nil {
+		t.Fatalf("expected self-healing to recover failing tests, got err=%v", err)
+	}
+	if !prov.sawRepairPrompt {
+		t.Fatalf("expected provider to receive Self-Healing Attempt 1 repair prompt with test failure output")
+	}
+	if report.Status != "Completed" {
+		t.Fatalf("expected Completed after self-healing, got %s", report.Status)
+	}
+
+	var healed int
+	for _, st := range report.Stages {
+		if st.StageName == "Testing" {
+			for _, pr := range st.Processors {
+				healed = pr.SelfHealAttempts
+			}
+		}
+	}
+	if healed != 1 {
+		t.Errorf("expected SelfHealAttempts == 1, got %d", healed)
+	}
+}
