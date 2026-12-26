@@ -24,9 +24,10 @@
     button.secondary { background: var(--panel-2); border: 1px solid var(--border); color: var(--text); }
     button.approve { background: var(--green); color: #052e16; }
     button:hover { opacity: 0.92; }
-    main { display: grid; grid-template-columns: 2fr 1fr; gap: 18px; padding: 20px 24px; }
-    @media (max-width: 960px) { main { grid-template-columns: 1fr; } }
-    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 18px; }
+    main { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 18px; padding: 20px 24px; }
+    main > div { min-width: 0; }
+    @media (max-width: 960px) { main { grid-template-columns: minmax(0, 1fr); } }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 18px; min-width: 0; overflow: hidden; }
     .card h2 { margin: 0 0 12px; font-size: 0.95rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
     .gate-banner { display: none; background: rgba(234,179,8,0.12); border: 1px solid rgba(234,179,8,0.5); border-radius: 12px; padding: 16px; margin-bottom: 18px; }
     .gate-banner.visible { display: block; }
@@ -43,13 +44,13 @@
     .feed-type { color: var(--blue); font-weight: 600; }
     .agent-card { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-bottom: 8px; }
     .tabs { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
-    pre { background: #090d16; border: 1px solid var(--border); border-radius: 8px; padding: 12px; overflow: auto; max-height: 460px; font-size: 0.8rem; white-space: pre-wrap; }
+    pre { background: #090d16; border: 1px solid var(--border); border-radius: 8px; padding: 12px; overflow-x: auto; overflow-y: auto; max-width: 100%; max-height: 460px; font-size: 0.8rem; white-space: pre; }
     .viewer-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
     .mode-toggle { display: none; gap: 4px; background: var(--panel-2); padding: 3px; border-radius: 8px; border: 1px solid var(--border); }
     .mode-toggle.visible { display: inline-flex; }
     .mode-toggle button { padding: 4px 10px; font-size: 0.78rem; background: transparent; color: var(--muted); border-radius: 6px; }
     .mode-toggle button.active { background: var(--accent); color: #fff; }
-    .md-preview { background: #090d16; border: 1px solid var(--border); border-radius: 8px; padding: 18px 22px; overflow: auto; max-height: 520px; font-size: 0.88rem; line-height: 1.6; display: none; }
+    .md-preview { background: #090d16; border: 1px solid var(--border); border-radius: 8px; padding: 18px 22px; overflow-x: auto; overflow-y: auto; max-width: 100%; max-height: 520px; font-size: 0.88rem; line-height: 1.6; display: none; overflow-wrap: break-word; }
     .md-preview h1 { font-size: 1.4rem; margin: 0 0 12px; border-bottom: 1px solid var(--border); padding-bottom: 6px; color: #fff; }
     .md-preview h2 { font-size: 1.12rem; margin: 18px 0 8px; color: var(--blue); }
     .md-preview h3 { font-size: 0.98rem; margin: 14px 0 6px; color: var(--accent); }
@@ -58,9 +59,9 @@
     .md-preview ul, .md-preview ol { margin: 6px 0 10px; padding-left: 22px; }
     .md-preview li { margin: 3px 0; }
     .md-preview code { background: var(--panel-2); padding: 2px 5px; border-radius: 4px; font-family: ui-monospace, Consolas, monospace; font-size: 0.82rem; color: #fbbf24; }
-    .md-preview pre { background: #050811; margin: 10px 0; padding: 12px; border-radius: 8px; }
+    .md-preview pre { background: #050811; margin: 10px 0; padding: 12px; border-radius: 8px; overflow-x: auto; max-width: 100%; white-space: pre; }
     .md-preview pre code { background: transparent; padding: 0; color: #cbd5e1; }
-    .md-preview table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 0.82rem; }
+    .md-preview table { display: block; width: max-content; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin: 12px 0; font-size: 0.82rem; }
     .md-preview th, .md-preview td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; }
     .md-preview th { background: var(--panel-2); color: #fff; }
     .md-preview hr { border: none; border-top: 1px solid var(--border); margin: 14px 0; }
@@ -206,11 +207,16 @@
       document.getElementById('wsBadge').textContent = `${ws.dir || ''} (${ws.version_token || 'n/a'})`;
 
       const activeBanner = document.getElementById('activeBanner');
+      const runBtn = document.getElementById('tourRunBtn');
       if (st.running) {
         activeBanner.className = 'active-banner visible';
-        activeBanner.textContent = `🔵 Ejecutando: Stage "${st.active_stage || '...'}" — Processor: ${st.active_proc || '...'}`;
+        activeBanner.textContent = `🔵 Ejecutando automáticamente: Stage "${st.active_stage || 'iniciando...'}" — Processor: ${st.active_proc || '...'}`;
+        if (runBtn) { runBtn.disabled = true; runBtn.textContent = '⏳ Ejecutando...'; runBtn.style.opacity = '0.65'; }
+        startLivePoll();
       } else {
         activeBanner.className = 'active-banner';
+        if (runBtn) { runBtn.disabled = false; runBtn.textContent = '▶ Ejecutar Pipeline'; runBtn.style.opacity = '1'; }
+        stopLivePoll();
       }
 
       // Providers dropdown
@@ -295,7 +301,20 @@
       ).join('') || '<div style="color:var(--muted);font-size:0.85rem">Sin agentes en fenix-system/agents</div>';
     }
 
+    let livePollTimer = null;
+    function startLivePoll() {
+      if (livePollTimer) return;
+      livePollTimer = setInterval(() => refreshStatus(), 1500);
+    }
+    function stopLivePoll() {
+      if (!livePollTimer) return;
+      clearInterval(livePollTimer);
+      livePollTimer = null;
+    }
+
     async function emitEvent() {
+      const runBtn = document.getElementById('tourRunBtn');
+      if (runBtn) { runBtn.disabled = true; runBtn.textContent = '⏳ Iniciando...'; runBtn.style.opacity = '0.65'; }
       await fetch('/api/emit', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
@@ -306,7 +325,8 @@
           auto_approve: document.getElementById('autoApprove').checked
         })
       });
-      setTimeout(refreshStatus, 250);
+      startLivePoll();
+      setTimeout(refreshStatus, 200);
     }
 
     async function approveGate() {
