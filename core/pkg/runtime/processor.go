@@ -84,8 +84,7 @@ func (p *ArchitectureProcessor) Process(ctx context.Context, input ProcessorInpu
 		UserMessage:   normalizedIR,
 	}
 
-	// Wire the AIProvider into the Kernel executor for this ExecutionPackage.
-	p.kernel.SetExecutor(func(execCtx context.Context, pkg *contracts.ExecutionPackage) (*contracts.ExecutionResult, error) {
+	exec := func(execCtx context.Context, pkg *contracts.ExecutionPackage) (*contracts.ExecutionResult, error) {
 		resp, chatErr := p.provider.Chat(execCtx, prompt)
 		if chatErr != nil {
 			return nil, chatErr
@@ -96,11 +95,11 @@ func (p *ArchitectureProcessor) Process(ctx context.Context, input ProcessorInpu
 			TokenCount: resp.TokenCount,
 			Metadata:   resp.Metadata,
 		}, nil
-	})
+	}
 
 	pkg := &contracts.ExecutionPackage{
 		Metadata: contracts.PackageMetadata{
-			ID:            fmt.Sprintf("pkg-arch-%s", input.SourceArtifact.ID),
+			ID:            fmt.Sprintf("pkg-arch-%s-%d", input.SourceArtifact.ID, time.Now().UnixNano()),
 			Version:       "v1",
 			SchemaVersion: "1.0",
 			KernelVersion: "0.1.0",
@@ -144,7 +143,7 @@ func (p *ArchitectureProcessor) Process(ctx context.Context, input ProcessorInpu
 		},
 	}
 
-	handle, err := p.kernel.Execute(ctx, pkg)
+	handle, err := p.kernel.ExecuteWith(ctx, pkg, exec)
 	if err != nil {
 		return nil, fmt.Errorf("kernel execution failed: %w", err)
 	}

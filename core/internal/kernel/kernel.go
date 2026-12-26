@@ -101,8 +101,17 @@ func (k *FenixKernel) Shutdown(ctx context.Context) error {
 	return nil
 }
 
-// Execute executes an ExecutionPackage and returns an ExecutionHandle.
+// Execute executes an ExecutionPackage using the kernel's configured executor.
 func (k *FenixKernel) Execute(ctx context.Context, pkg *contracts.ExecutionPackage) (*contracts.ExecutionHandle, error) {
+	k.mu.RLock()
+	exec := k.executor
+	k.mu.RUnlock()
+	return k.ExecuteWith(ctx, pkg, exec)
+}
+
+// ExecuteWith executes an ExecutionPackage using a package-specific TaskExecutor,
+// allowing safe concurrent fan-out executions through the same Kernel instance.
+func (k *FenixKernel) ExecuteWith(ctx context.Context, pkg *contracts.ExecutionPackage, exec TaskExecutor) (*contracts.ExecutionHandle, error) {
 	k.mu.Lock()
 	if k.state != contracts.StateRunning {
 		state := k.state
@@ -123,9 +132,8 @@ func (k *FenixKernel) Execute(ctx context.Context, pkg *contracts.ExecutionPacka
 		return nil, fmt.Errorf("failed to create execution handle: %w", err)
 	}
 
-	// Store handle and capture executor before releasing the lock
+	// Store handle before releasing the lock
 	k.handles[pkg.Metadata.ID] = handle
-	exec := k.executor
 	k.mu.Unlock()
 
 	if exec != nil {
