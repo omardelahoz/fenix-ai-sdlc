@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/agents"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/contracts"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/kernel"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/parser"
@@ -38,6 +39,8 @@ func main() {
 		handleBuild(os.Args[2:])
 	case "run":
 		handleRun(os.Args[2:])
+	case "agents":
+		handleAgents(os.Args[2:])
 	case "help", "-h", "--help":
 		printUsage()
 	default:
@@ -60,6 +63,7 @@ func printUsage() {
 	fmt.Println("  validate <paths...> Validate .fdl, .wdl, and .pmf files or directories")
 	fmt.Println("  build <file.fdl>    Compile an FDL file into a SPEC-110 EngineeringIR artifact")
 	fmt.Println("  run <file.fdl|wdl>  Run an FDL vertical slice or a WDL pipeline DAG")
+	fmt.Println("  agents [dir]        List available agent profiles (default: fenix-system/agents)")
 	fmt.Println("  help                Show this help message")
 	fmt.Println()
 	fmt.Println("Examples:")
@@ -292,6 +296,9 @@ func handleRun(args []string) {
 	pipelineName := fs.String("pipeline", "", "Specific WDL pipeline name to run (optional)")
 	eventName := fs.String("event", "", "WDL trigger event name to select pipeline (optional)")
 	autoApprove := fs.Bool("auto-approve", false, "Automatically approve WDL human approval gates")
+	noCache := fs.Bool("no-cache", false, "Bypass SHA-256 artifact cache and force re-execution")
+	agentID := fs.String("agent", "", "Optional agent profile ID from fenix-system/agents")
+	agentsDir := fs.String("agents-dir", filepath.Join("fenix-system", "agents"), "Directory containing agent profiles")
 
 	filePath, flagArgs := extractPositionalArg(args)
 	_ = fs.Parse(flagArgs)
@@ -352,18 +359,64 @@ func handleRun(args []string) {
 		return
 	}
 
+	var agentSpec *agents.AgentSpec
+	if *agentID != "" {
+		agentSpec, err = agents.FindAgent(*agentsDir, *agentID)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "✗ Agent error: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("Loaded agent profile: %s (%s v%s)\n", agentSpec.Name, agentSpec.Role, agentSpec.Version)
+	}
+
 	fmt.Printf("Running Fénix pipeline on %s (provider: %s)...\n", filePath, provider.ProviderName())
-	res, err := runtime.RunPipeline(context.Background(), filePath, *outDir, provider)
+	res, err := runtime.RunPipelineWithOptions(context.Background(), runtime.PipelineOptions{
+		FDLPath:  filePath,
+		OutDir:   *outDir,
+		Provider: provider,
+		Agent:    agentSpec,
+		NoCache:  *noCache,
+	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "✗ Pipeline failed: %v\n", err)
 		os.Exit(1)
 	}
 
+	cacheLabel := "MISS"
+	if res.CacheHit {
+		cacheLabel = "HIT (reused cached ArchitectureIR)"
+	}
+
 	fmt.Printf("✓ Pipeline completed (%s)\n", res.Build.ValidationSummary)
+	fmt.Printf("  Cache:           %s\n", cacheLabel)
 	fmt.Printf("  Kernel Handle:   %s [%s] (%v)\n", res.Handle.PackageID, res.Handle.Status, res.Handle.Duration)
 	fmt.Printf("  EngineeringIR:   %s (%s)\n", res.Build.Artifact.ID, res.Build.ArtifactPath)
 	fmt.Printf("  ArchitectureIR:  %s (%s)\n", res.ArchitectureArtifact.ID, res.ArchitectureJSONPath)
 	fmt.Printf("  Blueprint MD:    %s\n", res.BlueprintMDPath)
+}
+
+func handleAgents(args []string) {
+	dir := filepath.Join("fenix-system", "agents")
+	if len(args) > 0 {
+		dir = args[0]
+	}
+
+	list, err := agents.LoadAllAgents(dir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "✗ Failed to load agents from %s: %v\n", dir, err)
+		os.Exit(1)
+	}
+
+	fmt.Printf("Fénix Agents (%s) — %d loaded:\n\n", dir, len(list))
+	for _, a := range list {
+		fmt.Printf("  • %s (%s) — role: %s, v%s\n", a.ID, a.Name, a.Role, a.Version)
+		if a.Mission != "" {
+			fmt.Printf("    Mission:   %s\n", a.Mission)
+		}
+		if len(a.Forbidden) > 0 {
+			fmt.Printf("    Forbidden: %s\n", strings.Join(a.Forbidden, ", "))
+		}
+	}
 }
 
 func resolveProvider(name, model string) (contracts.AIProvider, error) {

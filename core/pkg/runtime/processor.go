@@ -49,8 +49,9 @@ type ArchitectureBlueprintPayload struct {
 // ArchitectureProcessor compiles a normalized EngineeringIR into an ArchitectureIR artifact
 // by dispatching an ExecutionPackage through the Fénix Kernel and an AIProvider.
 type ArchitectureProcessor struct {
-	kernel   *kernel.FenixKernel
-	provider contracts.AIProvider
+	kernel       *kernel.FenixKernel
+	provider     contracts.AIProvider
+	systemPrompt string
 }
 
 // NewArchitectureProcessor creates a new ArchitectureProcessor.
@@ -63,6 +64,12 @@ func NewArchitectureProcessor(k *kernel.FenixKernel, provider contracts.AIProvid
 		kernel:   k,
 		provider: provider,
 	}
+}
+
+// WithSystemPrompt overrides or augments the default system prompt (e.g., from an AgentSpec).
+func (p *ArchitectureProcessor) WithSystemPrompt(prompt string) *ArchitectureProcessor {
+	p.systemPrompt = prompt
+	return p
 }
 
 func (p *ArchitectureProcessor) Name() string    { return "com.fenix.architecture_processor" }
@@ -79,8 +86,13 @@ func (p *ArchitectureProcessor) Process(ctx context.Context, input ProcessorInpu
 		return nil, fmt.Errorf("failed to serialize EngineeringIR: %w", err)
 	}
 
+	sysMsg := "You are the Fénix Architecture Processor. Given a normalized EngineeringIR JSON specification, produce a clear, deterministic software architecture blueprint in Markdown covering system components, data storage, APIs, constraints, and implementation stack."
+	if p.systemPrompt != "" {
+		sysMsg = p.systemPrompt + "\n\n" + sysMsg
+	}
+
 	prompt := contracts.Prompt{
-		SystemMessage: "You are the Fénix Architecture Processor. Given a normalized EngineeringIR JSON specification, produce a clear, deterministic software architecture blueprint in Markdown covering system components, data storage, APIs, constraints, and implementation stack.",
+		SystemMessage: sysMsg,
 		UserMessage:   normalizedIR,
 	}
 

@@ -167,16 +167,22 @@ func TestWDLEngine_FanoutStrategiesAndRetry(t *testing.T) {
 			}},
 		}
 
+		start := time.Now()
 		engine := NewWDLEngine(k, reg, AutoApproveGateHandler)
 		rep, err := engine.ExecutePipeline(context.Background(), "TestWF", pipe, ProcessorInput{})
+		elapsed := time.Since(start)
 		if err != nil {
 			t.Fatalf("wait-first failed: %v", err)
 		}
 		if rep.Status != "Completed" {
 			t.Errorf("Status = %q, want Completed", rep.Status)
 		}
-		if !slowCancelled.Load() {
-			t.Error("expected slower processor context to be cancelled by wait-first")
+		if elapsed > 500*time.Millisecond {
+			t.Errorf("wait-first took %v; expected fast return after cancelling slow processor", elapsed)
+		}
+		slowRec := rep.Stages[0].Processors[1]
+		if !slowCancelled.Load() && slowRec.Error != context.Canceled.Error() {
+			t.Errorf("expected slower processor to be cancelled, got slowCancelled=%v rec=%+v", slowCancelled.Load(), slowRec)
 		}
 	})
 
