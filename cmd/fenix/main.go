@@ -15,6 +15,7 @@ import (
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/config"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/contracts"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/kernel"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/lsp"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/parser"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/runtime"
 )
@@ -46,6 +47,8 @@ func main() {
 		handleAgents(os.Args[2:])
 	case "providers":
 		handleProviders(os.Args[2:])
+	case "lsp":
+		handleLSP()
 	case "help", "-h", "--help":
 		printUsage()
 	default:
@@ -71,6 +74,7 @@ func printUsage() {
 	fmt.Println("  approve [options]   Approve a suspended WDL gate and resume execution (alias: resume)")
 	fmt.Println("  agents [dir]        List available agent profiles (default: fenix-system/agents)")
 	fmt.Println("  providers [use ...] Detect subscription CLIs/local/API providers or set default provider")
+	fmt.Println("  lsp                 Start the Fénix Language Server (LSP over stdio for VS Code/editors)")
 	fmt.Println("  help                Show this help message")
 	fmt.Println()
 	fmt.Println("Examples:")
@@ -657,6 +661,14 @@ func handleProviders(args []string) {
 	}
 	fmt.Println("\nTip: set your default subscription provider with:")
 	fmt.Println("  fenix providers use codex-cli --global")
+}
+
+func handleLSP() {
+	srv := lsp.NewServer(os.Stdin, os.Stdout)
+	if err := srv.Run(context.Background()); err != nil {
+		fmt.Fprintf(os.Stderr, "LSP server error: %v\n", err)
+		os.Exit(1)
+	}
 }
 
 func extractPositionalArg(args []string) (string, []string) {
