@@ -294,7 +294,7 @@ func handleBuild(args []string) {
 func handleRun(args []string) {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	outDir := fs.String("out", filepath.Join("_fenix", "artifacts"), "Output directory for generated artifacts")
-	providerName := fs.String("provider", "dry-run", "AI provider: dry-run, ollama, claude")
+	providerName := fs.String("provider", "dry-run", "AI provider: dry-run, ollama, claude, openai, gemini")
 	model := fs.String("model", "", "Model name (optional, uses provider default)")
 	fdlInput := fs.String("fdl", "", "Optional FDL file to compile as input EngineeringIR for WDL runs")
 	pipelineName := fs.String("pipeline", "", "Specific WDL pipeline name to run (optional)")
@@ -387,7 +387,7 @@ func handleApprove(args []string) {
 	reportPath := fs.String("report", filepath.Join("_fenix", "artifacts", "workflow-run.json"), "Path to suspended workflow-run.json")
 	approvedBy := fs.String("by", "", "Approver name or role (defaults to first gate approver)")
 	comment := fs.String("comment", "", "Optional approval comment")
-	providerName := fs.String("provider", "dry-run", "AI provider: dry-run, ollama, claude")
+	providerName := fs.String("provider", "dry-run", "AI provider: dry-run, ollama, claude, openai, gemini")
 	model := fs.String("model", "", "Model name (optional)")
 	autoApproveNext := fs.Bool("auto-approve", false, "Automatically approve any subsequent gates")
 	_ = fs.Parse(args)
@@ -511,8 +511,47 @@ func resolveProvider(name, model string) (contracts.AIProvider, error) {
 				Timeout:     90,
 			},
 		})
+	case "openai":
+		apiKey := os.Getenv("OPENAI_API_KEY")
+		if apiKey == "" {
+			return nil, fmt.Errorf("OPENAI_API_KEY environment variable is required for openai provider")
+		}
+		if model == "" {
+			model = "gpt-4o-mini"
+		}
+		factory := kernel.NewProviderFactory()
+		return factory.CreateProvider("openai", &contracts.OpenAIConfig{
+			ProviderConfig: contracts.ProviderConfig{
+				APIKey:      apiKey,
+				BaseURL:     os.Getenv("OPENAI_BASE_URL"),
+				Model:       model,
+				MaxTokens:   4096,
+				Temperature: 0.2,
+				Timeout:     90,
+			},
+			Organization: os.Getenv("OPENAI_ORG_ID"),
+		})
+	case "gemini":
+		apiKey := os.Getenv("GEMINI_API_KEY")
+		if apiKey == "" {
+			return nil, fmt.Errorf("GEMINI_API_KEY environment variable is required for gemini provider")
+		}
+		if model == "" {
+			model = "gemini-2.5-flash"
+		}
+		factory := kernel.NewProviderFactory()
+		return factory.CreateProvider("gemini", &contracts.GeminiConfig{
+			ProviderConfig: contracts.ProviderConfig{
+				APIKey:      apiKey,
+				BaseURL:     os.Getenv("GEMINI_BASE_URL"),
+				Model:       model,
+				MaxTokens:   4096,
+				Temperature: 0.2,
+				Timeout:     90,
+			},
+		})
 	default:
-		return nil, fmt.Errorf("unsupported provider %q (supported: dry-run, ollama, claude)", name)
+		return nil, fmt.Errorf("unsupported provider %q (supported: dry-run, ollama, claude, openai, gemini)", name)
 	}
 }
 
