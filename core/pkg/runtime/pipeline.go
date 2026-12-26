@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/omardelahoz/fenix-ai-sdlc/core/internal/parser/grammar"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/agents"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/contracts"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/ir"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/kernel"
@@ -21,6 +22,15 @@ type BuildResult struct {
 	ValidationSummary string
 }
 
+// PipelineOptions configures an FDL end-to-end vertical slice run.
+type PipelineOptions struct {
+	FDLPath  string
+	OutDir   string
+	Provider contracts.AIProvider
+	Agent    *agents.AgentSpec // Optional agent profile from fenix-system/agents
+	NoCache  bool              // Disable SHA-256 artifact cache lookup
+}
+
 // PipelineResult summarizes a full End-to-End vertical slice execution.
 type PipelineResult struct {
 	Build                *BuildResult
@@ -28,6 +38,7 @@ type PipelineResult struct {
 	ArchitectureJSONPath string
 	BlueprintMDPath      string
 	Handle               *contracts.ExecutionHandle
+	CacheHit             bool
 }
 
 // RunBuild parses, validates, lowers an FDL file into a SPEC-110 EngineeringIR artifact,
@@ -71,12 +82,60 @@ func RunBuild(fdlPath, outDir string) (*BuildResult, error) {
 	}, nil
 }
 
-// RunPipeline executes the full vertical slice:
-// FDL -> Parser/Validator -> EngineeringIR -> FenixKernel + ArchitectureProcessor -> Artifacts on disk.
+// RunPipeline executes the full vertical slice with SHA-256 artifact caching enabled.
 func RunPipeline(ctx context.Context, fdlPath, outDir string, provider contracts.AIProvider) (*PipelineResult, error) {
-	buildRes, err := RunBuild(fdlPath, outDir)
+	return RunPipelineWithOptions(ctx, PipelineOptions{
+		FDLPath:  fdlPath,
+		OutDir:   outDir,
+		Provider: provider,
+	})
+}
+
+// RunPipelineWithOptions executes the full vertical slice with optional caching and agent profile injection.
+func RunPipelineWithOptions(ctx context.Context, opts PipelineOptions) (*PipelineResult, error) {
+	outDir := opts.OutDir
+	if outDir == "" {
+		outDir = filepath.Join("_fenix", "artifacts")
+	}
+
+	buildRes, err := RunBuild(opts.FDLPath, outDir)
 	if err != nil {
 		return nil, err
+	}
+
+	provider := opts.Provider
+	if provider == nil {
+		provider = NewDryRunProvider()
+	}
+
+	// Check deterministic SHA-256 artifact cache before invoking AIProvider.
+	if !opts.NoCache {
+		cache := ir.NewArtifactCache(outDir)
+		if cachedArt, cachedMD, hit := cache.LookupArchitecture(
+			"architecture-ir.json",
+			buildRes.Artifact.ID,
+			buildRes.Artifact.Metadata.Hash,
+			provider.ProviderName(),
+		); hit {
+			mdPath := filepath.Join(outDir, "architecture-blueprint.md")
+			if cachedMD != "" {
+				_ = os.WriteFile(mdPath, []byte(cachedMD), 0o644)
+			}
+			return &PipelineResult{
+				Build:                buildRes,
+				ArchitectureArtifact: cachedArt,
+				ArchitectureJSONPath: filepath.Join(outDir, "architecture-ir.json"),
+				BlueprintMDPath:      mdPath,
+				Handle: &contracts.ExecutionHandle{
+					PackageID:      "cached-" + cachedArt.ID,
+					CurrentVersion: cachedArt.Version,
+					Status:         "Completed",
+					CurrentPhase:   "Completed",
+					CacheHit:       true,
+				},
+				CacheHit: true,
+			}, nil
+		}
 	}
 
 	k := kernel.NewKernel()
@@ -86,16 +145,16 @@ func RunPipeline(ctx context.Context, fdlPath, outDir string, provider contracts
 	defer k.Shutdown(ctx)
 
 	proc := NewArchitectureProcessor(k, provider)
+	if opts.Agent != nil {
+		proc.WithSystemPrompt(opts.Agent.SystemPrompt())
+	}
+
 	out, err := proc.Process(ctx, ProcessorInput{
 		SourceArtifact: buildRes.Artifact,
 		IR:             buildRes.EngineeringIR,
 	})
 	if err != nil {
 		return nil, err
-	}
-
-	if outDir == "" {
-		outDir = filepath.Join("_fenix", "artifacts")
 	}
 
 	archJSONPath, err := ir.WriteArtifact(outDir, "architecture-ir.json", out.Artifact)
@@ -114,5 +173,6 @@ func RunPipeline(ctx context.Context, fdlPath, outDir string, provider contracts
 		ArchitectureJSONPath: archJSONPath,
 		BlueprintMDPath:      mdPath,
 		Handle:               out.Handle,
+		CacheHit:             false,
 	}, nil
 }

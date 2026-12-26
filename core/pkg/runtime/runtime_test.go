@@ -9,12 +9,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/agents"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/contracts"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/ir"
 )
 
 type mockAIProvider struct {
 	name       string
+	calls      int
 	lastPrompt contracts.Prompt
 	response   contracts.Response
 	err        error
@@ -23,6 +25,7 @@ type mockAIProvider struct {
 func (m *mockAIProvider) ProviderName() string      { return m.name }
 func (m *mockAIProvider) AvailableModels() []string { return []string{"mock-model-v1"} }
 func (m *mockAIProvider) Chat(ctx context.Context, prompt contracts.Prompt) (contracts.Response, error) {
+	m.calls++
 	m.lastPrompt = prompt
 	if m.err != nil {
 		return contracts.Response{}, m.err
@@ -113,5 +116,79 @@ func TestRunPipeline_ProviderErrorFaultsHandle(t *testing.T) {
 	_, err := RunPipeline(context.Background(), fdlPath, outDir, mock)
 	if err == nil || !strings.Contains(err.Error(), "provider timeout") {
 		t.Fatalf("expected provider timeout error, got %v", err)
+	}
+}
+
+func TestRunPipeline_ArtifactCacheHitAndAgentInjection(t *testing.T) {
+	fdlPath := filepath.Join("..", "..", "..", "fenix-examples", "fdl", "todo-app.fdl")
+	agentsDir := filepath.Join("..", "..", "..", "fenix-system", "agents")
+	outDir := t.TempDir()
+
+	agentSpec, err := agents.FindAgent(agentsDir, "backend-developer")
+	if err != nil {
+		t.Fatalf("FindAgent failed: %v", err)
+	}
+
+	mock := &mockAIProvider{
+		name: "cache-test-llm",
+		response: contracts.Response{
+			Text:       "# Cached Architecture\nGenerated once.",
+			Model:      "mock-v1",
+			TokenCount: 100,
+		},
+	}
+
+	// 1st run: cache MISS, invokes AIProvider with agent system prompt
+	res1, err := RunPipelineWithOptions(context.Background(), PipelineOptions{
+		FDLPath:  fdlPath,
+		OutDir:   outDir,
+		Provider: mock,
+		Agent:    agentSpec,
+	})
+	if err != nil {
+		t.Fatalf("first run failed: %v", err)
+	}
+	if res1.CacheHit {
+		t.Error("expected first run to be a cache miss")
+	}
+	if mock.calls != 1 {
+		t.Errorf("expected 1 AIProvider call, got %d", mock.calls)
+	}
+	if !strings.Contains(mock.lastPrompt.SystemMessage, "Backend Developer") {
+		t.Error("expected agent system prompt to be injected")
+	}
+
+	// 2nd run with same FDL: cache HIT, AIProvider must NOT be called again
+	res2, err := RunPipelineWithOptions(context.Background(), PipelineOptions{
+		FDLPath:  fdlPath,
+		OutDir:   outDir,
+		Provider: mock,
+		Agent:    agentSpec,
+	})
+	if err != nil {
+		t.Fatalf("second run failed: %v", err)
+	}
+	if !res2.CacheHit || !res2.Handle.CacheHit {
+		t.Error("expected second run to be a cache hit")
+	}
+	if mock.calls != 1 {
+		t.Errorf("expected AIProvider not to be called on cache hit, got %d calls", mock.calls)
+	}
+
+	// 3rd run with NoCache=true: forces fresh AIProvider invocation
+	res3, err := RunPipelineWithOptions(context.Background(), PipelineOptions{
+		FDLPath:  fdlPath,
+		OutDir:   outDir,
+		Provider: mock,
+		NoCache:  true,
+	})
+	if err != nil {
+		t.Fatalf("third run failed: %v", err)
+	}
+	if res3.CacheHit {
+		t.Error("expected NoCache run to bypass cache")
+	}
+	if mock.calls != 2 {
+		t.Errorf("expected 2 total AIProvider calls after NoCache, got %d", mock.calls)
 	}
 }
