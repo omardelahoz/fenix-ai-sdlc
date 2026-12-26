@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"flag"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,6 +21,7 @@ import (
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/lsp"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/parser"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/runtime"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/wizard"
 )
 
 func main() {
@@ -32,6 +35,8 @@ func main() {
 	switch command {
 	case "init":
 		handleInit()
+	case "new":
+		handleNew(os.Args[2:])
 	case "execute":
 		handleExecute()
 	case "status":
@@ -72,6 +77,7 @@ func printUsage() {
 	fmt.Println("  fenix <command> [options]")
 	fmt.Println()
 	fmt.Println("Commands:")
+	fmt.Println("  new [name]          Interactive wizard to create a new Fénix project from an idea")
 	fmt.Println("  init                Initialize the Fénix Kernel")
 	fmt.Println("  execute             Execute a sample task")
 	fmt.Println("  status              Show kernel status")
@@ -826,6 +832,117 @@ func handleLSP() {
 		fmt.Fprintf(os.Stderr, "LSP server error: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+func handleNew(args []string) {
+	fs := flag.NewFlagSet("new", flag.ExitOnError)
+	dir := fs.String("dir", "", "Target directory for the new project (default: ./<project-slug>)")
+	idea := fs.String("idea", "", "Natural-language description of your product")
+	providerName := fs.String("provider", "", "AI provider to configure (e.g., antigravity-cli, codex-cli, dry-run)")
+	model := fs.String("model", "", "Default model (optional)")
+	genCode := fs.Bool("generate", false, "Generate starter codebase in src/ immediately")
+	yes := fs.Bool("yes", false, "Non-interactive mode: accept defaults without prompting")
+
+	name, flagArgs := extractPositionalArg(args)
+	_ = fs.Parse(flagArgs)
+	if name == "" && fs.NArg() > 0 {
+		name = fs.Arg(0)
+	}
+
+	reader := bufio.NewScanner(os.Stdin)
+	promptLine := func(label, fallback string) string {
+		if fallback != "" {
+			fmt.Printf("%s [%s]: ", label, fallback)
+		} else {
+			fmt.Printf("%s: ", label)
+		}
+		if !reader.Scan() {
+			return fallback
+		}
+		val := strings.TrimSpace(reader.Text())
+		if val == "" {
+			return fallback
+		}
+		return val
+	}
+
+	if !*yes {
+		fmt.Println("🔥 Fénix AI SDLC — New Project Wizard")
+		fmt.Println()
+		if name == "" {
+			name = promptLine("Project name", "MyApp")
+		}
+		if *idea == "" {
+			*idea = promptLine("Describe your product idea (1-2 sentences)", "")
+		}
+		if *providerName == "" {
+			available := []config.ProviderStatus{}
+			for _, st := range config.DetectProviders() {
+				if st.Available {
+					available = append(available, st)
+				}
+			}
+			fmt.Println("\nDetected AI providers on your machine:")
+			for i, st := range available {
+				fmt.Printf("  [%d] %-16s (%s) — %s\n", i+1, st.Name, st.Mode, st.Detail)
+			}
+			choice := promptLine("Choose provider number", "1")
+			idx, convErr := strconv.Atoi(choice)
+			if convErr == nil && idx >= 1 && idx <= len(available) {
+				*providerName = available[idx-1].Name
+			} else if len(available) > 0 {
+				*providerName = available[0].Name
+			} else {
+				*providerName = "dry-run"
+			}
+		}
+		if !*genCode {
+			ans := strings.ToLower(promptLine("Generate starter codebase now? (Y/n)", "y"))
+			*genCode = ans == "y" || ans == "yes" || ans == "s" || ans == "si"
+		}
+	} else {
+		if name == "" {
+			name = "MyApp"
+		}
+		if *providerName == "" {
+			*providerName = "dry-run"
+		}
+	}
+
+	var aiProvider contracts.AIProvider
+	if *providerName != "" && *providerName != "dry-run" {
+		if p, err := resolveProvider(*providerName, *model); err == nil {
+			aiProvider = p
+		}
+	}
+
+	fmt.Printf("\nCreating Fénix project %q (provider: %s)...\n", name, *providerName)
+	res, err := wizard.CreateProject(context.Background(), wizard.NewProjectOptions{
+		Name:         name,
+		Dir:          *dir,
+		Idea:         *idea,
+		ProviderName: *providerName,
+		Model:        *model,
+		Provider:     aiProvider,
+		GenerateCode: *genCode,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "✗ Failed to create project: %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Printf("✓ Project %q created and validated [%s]\n", res.ProductName, res.VersionToken)
+	fmt.Printf("  Directory: %s\n", res.ProjectDir)
+	fmt.Printf("  FDL:       %s\n", res.FDLPath)
+	fmt.Printf("  WDL:       %s\n", res.WDLPath)
+	fmt.Printf("  Config:    %s (default_provider: %s)\n", res.ConfigPath, *providerName)
+	if res.CodeDir != "" {
+		fmt.Printf("  Codebase:  %s (%d files generated)\n", res.CodeDir, res.CodeFiles)
+	}
+	fmt.Println("\nNext steps:")
+	fmt.Printf("  cd %s\n", res.ProjectDir)
+	fmt.Println("  fenix run product.fdl")
+	fmt.Println("  fenix generate product.fdl --apply")
 }
 
 func extractPositionalArg(args []string) (string, []string) {

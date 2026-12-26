@@ -31,6 +31,9 @@ FDL (Producto) → Lexer → Parser → AST → Engineering Processors → IRs �
 Fénix no te obliga a pagar API keys para desarrollar en local: puedes usar tus **suscripciones** vía los CLIs oficiales (`codex-cli`, `claude-cli`, `gemini-cli`), **Ollama** local o **dry-run** offline ([ADR-0018](fenix-docs/adr/0018-provider-auth-and-subscriptions.md)):
 
 ```bash
+# 0. O crea un proyecto nuevo guiado desde tu idea en 10 segundos:
+go run ./cmd/fenix new
+
 # 1. Validar todos los ejemplos FDL, WDL, PMF y sus contratos
 go run ./cmd/fenix validate fenix-examples
 
