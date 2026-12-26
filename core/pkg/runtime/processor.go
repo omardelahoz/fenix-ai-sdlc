@@ -13,10 +13,12 @@ import (
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/kernel"
 )
 
-// ProcessorInput provides the validated EngineeringIR and its source artifact to a Processor.
+// ProcessorInput provides the validated EngineeringIR, its source artifact,
+// and any upstream stage artifact IDs for SPEC-110 dependency chaining.
 type ProcessorInput struct {
-	SourceArtifact *ir.EngineeringArtifact
-	IR             *ir.EngineeringIR
+	SourceArtifact      *ir.EngineeringArtifact
+	IR                  *ir.EngineeringIR
+	UpstreamArtifactIDs []string
 }
 
 // ProcessorOutput contains the resulting EngineeringArtifact, optional Markdown deliverable,
@@ -182,12 +184,14 @@ func (p *ArchitectureProcessor) Process(ctx context.Context, input ProcessorInpu
 		BlueprintMarkdown: markdown,
 	}
 
+	dependsOn := mergeDependsOn(input.SourceArtifact.ID, input.UpstreamArtifactIDs)
+
 	art, err := ir.NewArtifact(
 		"ArchitectureIR",
 		"v1.0.0",
 		fmt.Sprintf("Processor: %s@%s", p.Name(), p.Version()),
 		ir.ArtifactRelations{
-			DependsOn:  []string{input.SourceArtifact.ID},
+			DependsOn:  dependsOn,
 			Implements: reqIDs,
 		},
 		payload,

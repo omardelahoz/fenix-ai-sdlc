@@ -39,6 +39,8 @@ func main() {
 		handleBuild(os.Args[2:])
 	case "run":
 		handleRun(os.Args[2:])
+	case "approve", "resume":
+		handleApprove(os.Args[2:])
 	case "agents":
 		handleAgents(os.Args[2:])
 	case "help", "-h", "--help":
@@ -63,6 +65,7 @@ func printUsage() {
 	fmt.Println("  validate <paths...> Validate .fdl, .wdl, and .pmf files or directories")
 	fmt.Println("  build <file.fdl>    Compile an FDL file into a SPEC-110 EngineeringIR artifact")
 	fmt.Println("  run <file.fdl|wdl>  Run an FDL vertical slice or a WDL pipeline DAG")
+	fmt.Println("  approve [options]   Approve a suspended WDL gate and resume execution (alias: resume)")
 	fmt.Println("  agents [dir]        List available agent profiles (default: fenix-system/agents)")
 	fmt.Println("  help                Show this help message")
 	fmt.Println()
@@ -70,7 +73,8 @@ func printUsage() {
 	fmt.Println("  fenix validate fenix-examples/")
 	fmt.Println("  fenix build fenix-examples/fdl/todo-app.fdl")
 	fmt.Println("  fenix run fenix-examples/fdl/todo-app.fdl --provider dry-run")
-	fmt.Println("  fenix run fenix-examples/wdl/feature-development.wdl --fdl fenix-examples/fdl/todo-app.fdl --auto-approve")
+	fmt.Println("  fenix run fenix-examples/wdl/feature-development.wdl --fdl fenix-examples/fdl/todo-app.fdl")
+	fmt.Println("  fenix approve --by TechLead --comment \"LGTM\"")
 }
 
 func handleInit() {
@@ -338,24 +342,7 @@ func handleRun(args []string) {
 			os.Exit(1)
 		}
 
-		fmt.Printf("✓ Workflow %q → Pipeline %q [%s] (%v)\n", report.WorkflowName, report.PipelineName, report.Status, report.Duration)
-		for _, st := range report.Stages {
-			extra := ""
-			if st.FanoutStrategy != "" {
-				extra = fmt.Sprintf(" [fanout: %s, %d processors]", st.FanoutStrategy, len(st.Processors))
-			}
-			if st.Gate != nil {
-				if st.Gate.Approved {
-					extra += fmt.Sprintf(" [gate approved by %s]", st.Gate.ApprovedBy)
-				} else {
-					extra += " [gate: SUSPENDED awaiting human approval]"
-				}
-			}
-			fmt.Printf("  • Stage %-18s %-10s (%v)%s\n", st.StageName, st.Status, st.Duration, extra)
-		}
-		if report.ArtifactPath != "" {
-			fmt.Printf("  Report Artifact: %s\n", report.ArtifactPath)
-		}
+		printWorkflowReport(report)
 		return
 	}
 
@@ -393,6 +380,71 @@ func handleRun(args []string) {
 	fmt.Printf("  EngineeringIR:   %s (%s)\n", res.Build.Artifact.ID, res.Build.ArtifactPath)
 	fmt.Printf("  ArchitectureIR:  %s (%s)\n", res.ArchitectureArtifact.ID, res.ArchitectureJSONPath)
 	fmt.Printf("  Blueprint MD:    %s\n", res.BlueprintMDPath)
+}
+
+func handleApprove(args []string) {
+	fs := flag.NewFlagSet("approve", flag.ExitOnError)
+	reportPath := fs.String("report", filepath.Join("_fenix", "artifacts", "workflow-run.json"), "Path to suspended workflow-run.json")
+	approvedBy := fs.String("by", "", "Approver name or role (defaults to first gate approver)")
+	comment := fs.String("comment", "", "Optional approval comment")
+	providerName := fs.String("provider", "dry-run", "AI provider: dry-run, ollama, claude")
+	model := fs.String("model", "", "Model name (optional)")
+	autoApproveNext := fs.Bool("auto-approve", false, "Automatically approve any subsequent gates")
+	_ = fs.Parse(args)
+
+	provider, err := resolveProvider(*providerName, *model)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "✗ Provider configuration error: %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Printf("Approving gate and resuming workflow from %s...\n", *reportPath)
+	report, err := runtime.ResumeWDL(context.Background(), runtime.ResumeOptions{
+		ReportPath:      *reportPath,
+		ApprovedBy:      *approvedBy,
+		Comment:         *comment,
+		Provider:        provider,
+		AutoApproveNext: *autoApproveNext,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "✗ Resume failed: %v\n", err)
+		os.Exit(1)
+	}
+
+	printWorkflowReport(report)
+}
+
+func printWorkflowReport(report *runtime.WorkflowRunReport) {
+	fmt.Printf("✓ Workflow %q → Pipeline %q [%s] (%v)\n", report.WorkflowName, report.PipelineName, report.Status, report.Duration)
+	for _, st := range report.Stages {
+		extra := ""
+		if st.FanoutStrategy != "" {
+			extra = fmt.Sprintf(" [fanout: %s, %d processors]", st.FanoutStrategy, len(st.Processors))
+		}
+		if st.Gate != nil {
+			if st.Gate.Approved {
+				extra += fmt.Sprintf(" [gate approved by %s]", st.Gate.ApprovedBy)
+			} else {
+				extra += " [gate: SUSPENDED awaiting human approval]"
+			}
+		}
+		fmt.Printf("  • Stage %-18s %-10s (%v)%s\n", st.StageName, st.Status, st.Duration, extra)
+	}
+	if report.PendingGate != nil {
+		fmt.Printf("  ⏸ Pending Gate: %s on stage %q (approvers: %s)\n",
+			report.PendingGate.GateName, report.PendingGate.StageName, strings.Join(report.PendingGate.Approvers, ", "))
+		fmt.Printf("    Run: fenix approve --report %s --by %s\n", report.ArtifactPath, firstOrDefault(report.PendingGate.Approvers, "Approver"))
+	}
+	if report.ArtifactPath != "" {
+		fmt.Printf("  Report Artifact: %s\n", report.ArtifactPath)
+	}
+}
+
+func firstOrDefault(items []string, fallback string) string {
+	if len(items) > 0 {
+		return items[0]
+	}
+	return fallback
 }
 
 func handleAgents(args []string) {

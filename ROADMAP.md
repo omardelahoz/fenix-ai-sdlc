@@ -196,20 +196,22 @@ Fase 5: Integración & CLI
 
 **Especificaciones:** [SPEC-102](fenix-docs/spec/series-100/102-engineering-ir.md)
 
-### Fase 3.3: Core Processors 🟡 PARCIAL
-- [ ] Implementar `ProductDiscoveryProcessor`
-- [ ] Implementar `RequirementsProcessor`
-- [x] Implementar `ArchitectureProcessor` conectado a `FenixKernel` + `AIProvider` (con `DryRunProvider`, `Ollama` y `Claude`)
-- [ ] Implementar `DevelopmentProcessor`
+### Fase 3.3: Core Processors ✅ COMPLETADO
+- [x] Implementar `ProductDiscoveryProcessor` (`DiscoveryProcessor` → `ProductIR`)
+- [x] Implementar `RequirementsProcessor` (`RequirementsIR`)
+- [x] Implementar `ArchitectureProcessor` (`ArchitectureIR`, conectado a `FenixKernel` + `AIProvider`)
+- [x] Implementar `DevelopmentProcessor` (`DevelopmentIR`)
+
+**Archivos:** `core/pkg/runtime/core_processors.go`, `core/pkg/runtime/processor.go`
 
 **Especificaciones:** [SPEC-100](fenix-docs/spec/series-100/100-engineering-runtime-ir.md)
 
-### Fase 3.4: Pipeline Engine ✅ COMPLETADO (BASE)
+### Fase 3.4: Pipeline Engine ✅ COMPLETADO
 - [x] Implementar Vertical Slice `RunBuild` y `RunPipeline` (`core/pkg/runtime/pipeline.go`)
-- [x] Implementar `WDLEngine` para grafos WDL con ordenamiento topológico por `depends` (`core/pkg/runtime/wdl_engine.go`)
+- [x] Implementar `WDLEngine` para grafos WDL con ordenamiento topológico por `depends` y encadenamiento de artefactos (`depends_on`)
 - [x] Implementar `fanout` paralelo (`wait-all`, `wait-first`, `quorum`), `retry` y `gate` (suspensión/aprobación)
 - [x] Persistir snapshot de ejecución (`workflow-run.json`) y exponer `fenix run <file.wdl>`
-- [ ] Implementar reanudación persistente de workflows suspendidos en gates
+- [x] Implementar reanudación persistente de workflows suspendidos en gates (`ResumeWDL` + `fenix approve` / `fenix resume`)
 
 **Especificaciones:** [SPEC-103](fenix-docs/spec/series-100/103-runtime-pipeline-engine.md)
 
@@ -420,7 +422,7 @@ Fase 5: Integración & CLI
 |------|--------|----------|
 | **Fase 1: Kernel** | 🟢 Completada (incluye ejecución real con `TaskExecutor`) | 95% |
 | **Fase 2: Language System** | 🟡 Lexer + Gramáticas FDL/WDL/PMF + Validación base + Golden tests | 60% |
-| **Fase 3: Engineering Runtime** | 🟡 EngineeringIR + Artifact ABI + `WDLEngine` (DAG/fanout/gates) + `ArchitectureProcessor` | 70% |
+| **Fase 3: Engineering Runtime** | 🟢 Completada (4 Core Processors + `WDLEngine` DAG/fanout/gates/resume + Cache SHA-256) | 95% |
 | **Fase 4: Compiler Host** | 🔴 No iniciado | 0% |
 | **Fase 5: Integración & CLI** | 🟡 CLI (`init`/`execute`/`status`/`validate`/`build`/`run`) + 3 AI Adapters | 65% |
 | **Fase 6: Polish** | 🟡 CI con GitHub Actions configurado | 15% |
