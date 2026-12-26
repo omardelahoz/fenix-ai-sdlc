@@ -3,132 +3,143 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Fénix AI SDLC — Mission Control</title>
+  <title>Fénix AI SDLC — Centro de Desarrollo</title>
   <style>
     :root {
-      --bg: #0b0f19; --panel: #131a2a; --panel-2: #1a2338; --border: #26324d;
-      --text: #e6edf7; --muted: #93a4c3; --accent: #f97316; --blue: #38bdf8;
-      --green: #22c55e; --yellow: #eab308; --red: #ef4444;
+      --bg: #0b0f19; --sidebar: #0e1422; --panel: #131a2a; --panel-2: #1a2338;
+      --border: #25314a; --text: #e6edf7; --muted: #93a4c3;
+      --accent: #f97316; --blue: #38bdf8; --green: #22c55e; --yellow: #eab308; --red: #ef4444;
     }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
-    header { display: flex; justify-content: space-between; align-items: center; padding: 14px 24px; background: var(--panel); border-bottom: 1px solid var(--border); gap: 12px; flex-wrap: wrap; }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.08rem; }
-    .badge { padding: 3px 9px; border-radius: 999px; font-size: 0.74rem; font-weight: 600; background: var(--panel-2); border: 1px solid var(--border); color: var(--muted); }
-    .badge.live { color: var(--green); border-color: rgba(34,197,94,0.4); }
+    body { margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
 
-    .action-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 24px; background: #0f1524; border-bottom: 1px solid var(--border); }
-    .action-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-    .action-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .project-pill { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--border); font-size: 0.85rem; }
-    .project-pill strong { color: #fff; }
-    .options-drawer { display: none; flex-wrap: wrap; gap: 12px; align-items: center; padding: 12px 24px; background: #0d1322; border-bottom: 1px solid var(--border); font-size: 0.82rem; color: var(--muted); }
-    .options-drawer.open { display: flex; }
+    /* App Shell */
+    .shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100vh; }
+    @media (max-width: 860px) { .shell { grid-template-columns: minmax(0, 1fr); } .sidebar { border-right: none; border-bottom: 1px solid var(--border); } }
 
-    select, input[type="text"], textarea { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 0.84rem; font-family: inherit; }
-    button { background: var(--accent); color: #fff; border: none; border-radius: 8px; padding: 8px 14px; font-weight: 600; font-size: 0.84rem; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .sidebar { background: var(--sidebar); border-right: 1px solid var(--border); padding: 18px 14px; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 0.98rem; letter-spacing: 0.03em; padding: 6px 10px 14px; color: #fff; }
+    .brand-dot { width: 12px; height: 12px; border-radius: 999px; background: var(--accent); box-shadow: 0 0 12px rgba(249,115,22,0.6); }
+    .nav-group { margin-bottom: 18px; }
+    .nav-label { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.08em; color: var(--muted); padding: 0 10px 8px; text-transform: uppercase; }
+    .nav-item { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; background: transparent; border: none; color: var(--muted); padding: 9px 12px; border-radius: 9px; font-size: 0.86rem; font-weight: 500; cursor: pointer; text-align: left; margin-bottom: 3px; border-left: 3px solid transparent; }
+    .nav-item:hover { background: rgba(255,255,255,0.04); color: var(--text); }
+    .nav-item.active { background: rgba(249,115,22,0.13); color: #fff; font-weight: 700; border-left-color: var(--accent); }
+    .nav-pill { font-size: 0.7rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(249,115,22,0.22); color: #fdba74; }
+    .sidebar-footer { border-top: 1px solid var(--border); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; font-size: 0.78rem; color: var(--muted); }
+
+    .main-area { min-width: 0; display: flex; flex-direction: column; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; padding: 12px 26px; background: var(--panel); border-bottom: 1px solid var(--border); gap: 10px; flex-wrap: wrap; }
+    .topbar-crumb { font-size: 0.82rem; color: var(--muted); }
+    .topbar-crumb strong { color: #fff; }
+    .content { padding: 24px 28px 80px; max-width: 1320px; width: 100%; margin: 0 auto; min-width: 0; }
+    .view { display: none; }
+    .view.active { display: block; }
+
+    /* Typography & Controls */
+    .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; flex-wrap: wrap; margin-bottom: 22px; }
+    .page-head h1 { margin: 0 0 4px; font-size: 1.55rem; color: #fff; }
+    .page-head p { margin: 0; color: var(--muted); font-size: 0.9rem; }
+    button { background: var(--accent); color: #fff; border: none; border-radius: 9px; padding: 9px 16px; font-weight: 600; font-size: 0.85rem; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
     button.secondary { background: var(--panel-2); border: 1px solid var(--border); color: var(--text); }
     button.approve { background: var(--green); color: #052e16; }
     button.changes { background: var(--blue); color: #082f49; }
-    button.reject { background: rgba(239,68,68,0.16); border: 1px solid rgba(239,68,68,0.55); color: #fca5a5; }
+    button.reject { background: rgba(239,68,68,0.16); border: 1px solid rgba(239,68,68,0.5); color: #fca5a5; }
     button:hover:not(:disabled) { opacity: 0.92; }
-    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    select, input[type="text"], textarea { width: 100%; background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px; font-size: 0.88rem; font-family: inherit; }
+    textarea { min-height: 110px; resize: vertical; }
 
-    .container { max-width: 1380px; margin: 0 auto; padding: 20px 24px 80px; }
-    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 18px; min-width: 0; overflow: hidden; }
-    .card-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
-    .card h2 { margin: 0; font-size: 0.92rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; margin-bottom: 18px; min-width: 0; overflow: hidden; }
+    .card h2 { margin: 0 0 12px; font-size: 1rem; color: #fff; }
+    .badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 0.74rem; font-weight: 600; background: var(--panel-2); border: 1px solid var(--border); color: var(--muted); }
+    .badge.green { color: var(--green); border-color: rgba(34,197,94,0.4); background: rgba(34,197,94,0.12); }
+    .badge.yellow { color: #fde047; border-color: rgba(234,179,8,0.45); background: rgba(234,179,8,0.14); }
+    .badge.blue { color: var(--blue); border-color: rgba(56,189,248,0.4); background: rgba(56,189,248,0.12); }
+    .badge.red { color: #fca5a5; border-color: rgba(239,68,68,0.45); background: rgba(239,68,68,0.14); }
 
-    .active-banner { background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.4); padding: 10px 14px; border-radius: 10px; margin-bottom: 16px; font-size: 0.86rem; display: none; }
-    .active-banner.visible { display: block; }
+    /* KPI Row (Pantalla 01) */
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 22px; }
+    @media (max-width: 900px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; display: flex; gap: 14px; align-items: center; }
+    .kpi-bar { width: 4px; height: 42px; border-radius: 4px; flex-shrink: 0; }
+    .kpi-val { font-size: 1.65rem; font-weight: 800; color: #fff; line-height: 1.1; }
+    .kpi-lbl { font-size: 0.8rem; color: var(--muted); margin-top: 3px; }
 
-    /* Master Stepper (DAG) */
-    .stepper { display: flex; align-items: stretch; gap: 8px; overflow-x: auto; padding-bottom: 6px; }
-    .step-arrow { display: flex; align-items: center; color: var(--border); font-size: 1.1rem; font-weight: 700; flex-shrink: 0; }
-    .stage { min-width: 175px; flex: 1; background: var(--panel-2); border: 1.5px solid var(--border); border-radius: 12px; padding: 12px 14px; cursor: pointer; transition: border-color 0.15s, transform 0.15s, box-shadow 0.15s; text-align: left; }
-    .stage:hover { border-color: var(--muted); transform: translateY(-1px); }
-    .stage.selected { border-color: var(--accent) !important; box-shadow: 0 0 0 2px rgba(249,115,22,0.28); background: #1e2942; }
-    .stage.Completed { border-color: rgba(34,197,94,0.55); }
-    .stage.Suspended { border-color: var(--yellow); box-shadow: 0 0 14px rgba(234,179,8,0.18); }
-    .stage.Running { border-color: var(--blue); box-shadow: 0 0 14px rgba(56,189,248,0.22); }
-    .stage.Failed, .stage.Rejected { border-color: rgba(239,68,68,0.65); }
-    .stage-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; }
-    .stage-num { font-size: 0.72rem; color: var(--muted); font-weight: 700; }
-    .stage-status { font-size: 0.72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,0.06); white-space: nowrap; }
-    .stage-status.Completed { color: var(--green); background: rgba(34,197,94,0.14); }
-    .stage-status.Suspended { color: var(--yellow); background: rgba(234,179,8,0.16); }
-    .stage-status.Running { color: var(--blue); background: rgba(56,189,248,0.16); }
-    .stage-status.Failed, .stage-status.Rejected { color: #fca5a5; background: rgba(239,68,68,0.16); }
-    .stage-name { font-weight: 700; font-size: 0.94rem; color: #fff; margin-bottom: 6px; }
-    .stage-meta { font-size: 0.76rem; color: var(--muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    /* Project Rows */
+    .proj-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; cursor: pointer; transition: border-color 0.15s; flex-wrap: wrap; }
+    .proj-row:hover { border-color: var(--accent); }
+    .prog-track { width: 200px; max-width: 100%; height: 8px; border-radius: 999px; background: #0b1020; overflow: hidden; }
+    .prog-fill { height: 100%; border-radius: 999px; background: var(--accent); transition: width 0.3s ease; }
+    .prog-fill.done { background: var(--green); }
+    .alert-bar { display: none; background: rgba(234,179,8,0.12); border: 1px solid rgba(234,179,8,0.45); border-radius: 12px; padding: 13px 16px; color: #fde047; font-weight: 600; font-size: 0.88rem; cursor: pointer; margin-top: 14px; justify-content: space-between; align-items: center; }
+    .alert-bar.visible { display: flex; }
 
-    /* Gate Review Box inside Detail Panel */
-    .gate-box { background: rgba(234,179,8,0.1); border: 1px solid rgba(234,179,8,0.5); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
-    .gate-box h3 { margin: 0 0 6px; font-size: 0.98rem; color: #fde047; }
-    .gate-box p { margin: 0 0 12px; font-size: 0.84rem; color: var(--text); line-height: 1.5; }
-    .gate-controls { display: grid; grid-template-columns: 200px 1fr; gap: 10px; margin-bottom: 10px; }
-    @media (max-width: 720px) { .gate-controls { grid-template-columns: 1fr; } }
-    .gate-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    /* Requirement Form (Pantalla 03) */
+    .field { margin-bottom: 16px; }
+    .field label { display: block; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.06em; color: var(--muted); text-transform: uppercase; margin-bottom: 7px; }
+    .choice-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 760px) { .choice-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .choice-btn { background: var(--panel-2); border: 1.5px solid var(--border); color: var(--text); padding: 11px 12px; border-radius: 10px; justify-content: center; font-weight: 600; }
+    .choice-btn.selected { border-color: var(--accent); background: rgba(249,115,22,0.15); color: #fff; }
+    .prio-row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .prio-btn { background: var(--panel-2); border: 1.5px solid var(--border); color: var(--muted); padding: 8px 18px; border-radius: 9px; }
+    .prio-btn.selected { border-color: var(--yellow); background: rgba(234,179,8,0.16); color: #fde047; }
 
-    /* Detail Deliverable Viewer */
-    .tabs { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
-    .tab-btn { background: var(--panel-2); border: 1px solid var(--border); color: var(--muted); padding: 6px 12px; font-size: 0.8rem; border-radius: 8px; }
-    .tab-btn.active { background: rgba(249,115,22,0.16); border-color: var(--accent); color: #fff; }
-    .mode-toggle { display: none; gap: 4px; background: var(--panel-2); padding: 3px; border-radius: 8px; border: 1px solid var(--border); }
-    .mode-toggle.visible { display: inline-flex; }
-    .mode-toggle button { padding: 4px 10px; font-size: 0.76rem; background: transparent; color: var(--muted); border-radius: 6px; }
+    /* Execution Stepper (Pantalla 02) */
+    .exec-metrics { display: flex; gap: 24px; flex-wrap: wrap; margin: 14px 0 18px; font-size: 0.84rem; color: var(--muted); }
+    .exec-metrics strong { color: #fff; font-size: 1.05rem; margin-right: 6px; }
+    .stepper-circles { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; overflow-x: auto; padding: 10px 4px 14px; }
+    .step-node { flex: 1; min-width: 110px; display: flex; flex-direction: column; align-items: center; text-align: center; cursor: pointer; background: transparent; border: 1px solid transparent; border-radius: 10px; padding: 8px 6px; }
+    .step-node:hover { background: rgba(255,255,255,0.03); }
+    .step-node.selected { border-color: var(--accent); background: rgba(249,115,22,0.08); }
+    .step-circle { width: 34px; height: 34px; border-radius: 999px; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 0.78rem; background: var(--panel-2); border: 2px solid var(--border); color: var(--muted); margin-bottom: 6px; }
+    .step-node.Completed .step-circle { background: var(--green); border-color: var(--green); color: #052e16; }
+    .step-node.Running .step-circle { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 0 14px rgba(249,115,22,0.5); }
+    .step-node.Suspended .step-circle { background: var(--yellow); border-color: var(--yellow); color: #422006; }
+    .step-node.Failed .step-circle, .step-node.Rejected .step-circle { background: var(--red); border-color: var(--red); color: #fff; }
+    .step-title { font-size: 0.82rem; font-weight: 700; color: #fff; }
+    .step-sub { font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
+
+    .subtabs { display: flex; gap: 18px; border-bottom: 1px solid var(--border); margin-bottom: 16px; flex-wrap: wrap; }
+    .subtab { background: transparent; border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 4px; color: var(--muted); font-size: 0.86rem; font-weight: 600; }
+    .subtab.active { color: var(--accent); border-bottom-color: var(--accent); }
+    .two-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+    @media (max-width: 860px) { .two-col { grid-template-columns: minmax(0, 1fr); } }
+
+    /* Deliverables List (Pantalla 04) */
+    .deliv-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; cursor: pointer; }
+    .deliv-row:hover { border-color: var(--accent); }
+    .deliv-num { width: 28px; height: 28px; border-radius: 8px; background: var(--panel); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.8rem; color: var(--muted); flex-shrink: 0; }
+
+    /* Approvals (Pantalla 05) */
+    .approval-card { background: var(--panel-2); border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 12px; padding: 18px 20px; margin-bottom: 14px; }
+    .approval-card h3 { margin: 0 0 4px; font-size: 1.05rem; color: #fff; }
+    .approval-meta { font-size: 0.78rem; color: var(--muted); margin-bottom: 10px; }
+
+    /* Markdown Viewer & Evidence Table */
+    .viewer-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+    .mode-toggle { display: inline-flex; gap: 4px; background: var(--panel-2); padding: 3px; border-radius: 8px; border: 1px solid var(--border); }
+    .mode-toggle button { padding: 4px 10px; font-size: 0.75rem; background: transparent; color: var(--muted); border-radius: 6px; }
     .mode-toggle button.active { background: var(--accent); color: #fff; }
-
-    .md-preview { background: #090d16; border: 1px solid var(--border); border-radius: 10px; padding: 20px 24px; overflow-x: auto; overflow-y: auto; max-width: 100%; max-height: 560px; font-size: 0.9rem; line-height: 1.65; overflow-wrap: break-word; }
-    .md-preview h1 { font-size: 1.38rem; margin: 0 0 12px; border-bottom: 1px solid var(--border); padding-bottom: 6px; color: #fff; }
-    .md-preview h2 { font-size: 1.12rem; margin: 18px 0 8px; color: var(--blue); }
-    .md-preview h3 { font-size: 0.98rem; margin: 14px 0 6px; color: var(--accent); }
-    .md-preview h4 { font-size: 0.9rem; margin: 10px 0 4px; color: var(--text); }
-    .md-preview p { margin: 6px 0 10px; }
-    .md-preview ul, .md-preview ol { margin: 6px 0 10px; padding-left: 22px; }
-    .md-preview li { margin: 3px 0; }
-    .md-preview code { background: var(--panel-2); padding: 2px 5px; border-radius: 4px; font-family: ui-monospace, Consolas, monospace; font-size: 0.82rem; color: #fbbf24; }
-    .md-preview pre { background: #050811; margin: 10px 0; padding: 12px; border-radius: 8px; overflow-x: auto; max-width: 100%; white-space: pre; }
+    .md-preview { background: #090d16; border: 1px solid var(--border); border-radius: 10px; padding: 18px 22px; overflow-x: auto; overflow-y: auto; max-width: 100%; max-height: 520px; font-size: 0.88rem; line-height: 1.65; overflow-wrap: break-word; }
+    .md-preview h1 { font-size: 1.32rem; margin: 0 0 10px; border-bottom: 1px solid var(--border); padding-bottom: 6px; color: #fff; }
+    .md-preview h2 { font-size: 1.08rem; margin: 16px 0 8px; color: var(--blue); }
+    .md-preview h3 { font-size: 0.96rem; margin: 12px 0 6px; color: var(--accent); }
+    .md-preview code { background: var(--panel-2); padding: 2px 5px; border-radius: 4px; font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem; color: #fbbf24; }
+    .md-preview pre { background: #050811; padding: 12px; border-radius: 8px; overflow-x: auto; max-width: 100%; white-space: pre; }
     .md-preview pre code { background: transparent; padding: 0; color: #cbd5e1; }
-    .md-preview table { display: block; width: max-content; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin: 12px 0; font-size: 0.83rem; }
-    .md-preview th, .md-preview td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; }
+    .md-preview table { display: block; width: max-content; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin: 10px 0; font-size: 0.8rem; }
+    .md-preview th, .md-preview td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; }
     .md-preview th { background: var(--panel-2); color: #fff; }
-    .md-preview hr { border: none; border-top: 1px solid var(--border); margin: 14px 0; }
-    pre.raw-view { background: #090d16; border: 1px solid var(--border); border-radius: 10px; padding: 14px; overflow-x: auto; overflow-y: auto; max-width: 100%; max-height: 560px; font-size: 0.8rem; white-space: pre; margin: 0; display: none; }
+    pre.raw-view { background: #090d16; border: 1px solid var(--border); border-radius: 10px; padding: 14px; overflow-x: auto; overflow-y: auto; max-width: 100%; max-height: 520px; font-size: 0.8rem; white-space: pre; margin: 0; display: none; }
 
-    .empty-state { padding: 28px 18px; text-align: center; color: var(--muted); font-size: 0.88rem; border: 1px dashed var(--border); border-radius: 10px; }
-    .err-box { margin-top: 8px; padding: 10px 12px; border-radius: 8px; background: rgba(239,68,68,0.14); border: 1px solid rgba(239,68,68,0.45); color: #fca5a5; font-size: 0.82rem; word-break: break-word; }
-
-    /* Governance & Validation Evidence Panel */
-    .gov-box { background: #0f1628; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; }
-    .gov-badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
-    .gov-pill { display: inline-flex; align-items: center; gap: 5px; font-size: 0.75rem; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border); color: var(--text); }
-    .gov-pill.sha { color: var(--blue); border-color: rgba(56,189,248,0.35); }
-    .gov-pill.code { color: var(--green); border-color: rgba(34,197,94,0.35); }
-    .gov-details { margin-top: 6px; font-size: 0.78rem; color: var(--muted); }
-    .gov-details summary { cursor: pointer; color: var(--blue); font-weight: 600; }
-    .policy-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
-    .policy-chip { font-size: 0.72rem; padding: 2px 7px; border-radius: 6px; background: rgba(56,189,248,0.1); border: 1px solid rgba(56,189,248,0.25); color: #bae6fd; font-family: ui-monospace, Consolas, monospace; }
     .ev-table-wrap { overflow-x: auto; margin-top: 10px; }
     .ev-table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
-    .ev-table th, .ev-table td { border-bottom: 1px solid var(--border); padding: 6px 8px; text-align: left; }
-    .ev-table th { color: var(--muted); font-weight: 600; font-size: 0.73rem; text-transform: uppercase; }
-    .ev-status { display: inline-block; padding: 2px 7px; border-radius: 999px; font-weight: 700; font-size: 0.7rem; white-space: nowrap; }
-    .ev-status.PASS { background: rgba(34,197,94,0.16); color: var(--green); }
-    .ev-status.FAIL { background: rgba(239,68,68,0.18); color: #fca5a5; }
-    .ev-status.NOTRUN { background: rgba(234,179,8,0.18); color: #fde047; }
-    .ev-status.NA { background: rgba(147,164,195,0.14); color: var(--muted); }
-
-    /* Technical Mode Drawer */
-    .tech-section { border: 1px solid var(--border); border-radius: 14px; background: var(--panel); overflow: hidden; }
-    .tech-toggle { width: 100%; justify-content: space-between; background: var(--panel); color: var(--muted); padding: 14px 18px; border-radius: 0; font-size: 0.85rem; }
-    .tech-body { display: none; padding: 16px 18px; border-top: 1px solid var(--border); }
-    .tech-body.open { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
-    @media (max-width: 900px) { .tech-body.open { grid-template-columns: minmax(0, 1fr); } }
-    .feed { max-height: 280px; overflow-y: auto; font-family: ui-monospace, Consolas, monospace; font-size: 0.76rem; background: #090d16; border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+    .ev-table th, .ev-table td { border-bottom: 1px solid var(--border); padding: 7px 8px; text-align: left; }
+    .ev-table th { color: var(--muted); font-size: 0.72rem; text-transform: uppercase; }
+    .feed { max-height: 300px; overflow-y: auto; font-family: ui-monospace, Consolas, monospace; font-size: 0.76rem; background: #090d16; border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
     .feed-item { padding: 5px 6px; border-bottom: 1px solid rgba(255,255,255,0.05); word-break: break-word; }
-    .feed-type { color: var(--blue); font-weight: 600; }
-    .agent-card { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; margin-bottom: 8px; font-size: 0.82rem; }
 
     /* Spotlight Tour */
     .help-fab { position: fixed; right: 22px; bottom: 22px; z-index: 40; border-radius: 999px; padding: 10px 16px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); }
@@ -145,111 +156,291 @@
     .tour-popover h3 { margin: 0 0 8px; font-size: 1rem; color: #fff; }
     .tour-popover p { margin: 0 0 8px; color: var(--muted); line-height: 1.5; font-size: 0.84rem; }
     .tour-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); gap: 8px; }
-    .tour-dots { display: flex; gap: 5px; }
-    .tour-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--border); }
-    .tour-dot.active { background: var(--accent); width: 16px; }
   </style>
 </head>
 <body>
-  <header>
-    <div class="brand">🔥 Fénix AI SDLC <span style="color:var(--muted);font-weight:400">Workspace</span></div>
-    <div style="display:flex;gap:8px;align-items:center">
-      <span id="wsBadge" class="badge">Cargando...</span>
-      <span id="sseBadge" class="badge live">● En vivo</span>
-      <button class="secondary" style="padding:5px 10px;font-size:0.78rem" onclick="openTour(0)">? Guía</button>
-    </div>
-  </header>
+  <div class="shell">
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+      <div>
+        <div class="brand"><span class="brand-dot"></span> FÉNIX AI SDLC</div>
 
-  <div class="action-bar">
-    <div class="action-left">
-      <div id="projectSummary" class="project-pill">
-        <span>📦 Proyecto:</span>
-        <strong id="projectNameLabel">Detectando...</strong>
-        <span id="providerPill" class="badge">IA</span>
-      </div>
-      <button id="tourRunBtn" onclick="emitEvent()">▶ Iniciar Flujo</button>
-      <button id="tourOptionsBtn" class="secondary" onclick="toggleOptions()">⚙ Opciones</button>
-    </div>
-    <div id="tourCodeBtns" class="action-right">
-      <button class="secondary" onclick="generateCode(false)">👁 Preview Código</button>
-      <button class="secondary" onclick="generateCode(true)">💾 Escribir Código</button>
-    </div>
-  </div>
-
-  <div id="optionsDrawer" class="options-drawer">
-    <label>Motor de IA: <select id="providerSelect" onchange="syncPills()"></select></label>
-    <label>Tipo de flujo: <select id="eventSelect"></select></label>
-    <label>Especificación (.fdl): <select id="fdlSelect" onchange="syncPills()"></select></label>
-    <label><input type="checkbox" id="autoApprove" /> Aprobar revisiones automáticamente</label>
-  </div>
-
-  <div class="container">
-    <div id="activeBanner" class="active-banner"></div>
-
-    <!-- MASTER: Pipeline Steps -->
-    <div id="dagCard" class="card">
-      <div class="card-header">
-        <h2>Progreso del Proyecto — haz clic en una etapa para revisar su entregable</h2>
-        <span id="pipelineStatusBadge" class="badge">Listo</span>
-      </div>
-      <div id="dagContainer" class="stepper">
-        <div class="empty-state" style="width:100%">Pulsa <strong>▶ Iniciar Flujo</strong> para ejecutar las etapas del proyecto y revisar cada entregable aquí.</div>
-      </div>
-    </div>
-
-    <!-- DETAIL: Selected Stage Deliverable + Integrated Human Gate -->
-    <div id="detailCard" class="card">
-      <div class="card-header">
-        <div>
-          <h2 id="detailTitle">Entregable de la Etapa</h2>
-          <div id="detailSubtitle" style="font-size:0.82rem;color:var(--muted);margin-top:4px">Selecciona una etapa arriba para ver lo que generó.</div>
+        <div class="nav-group">
+          <div class="nav-label">Espacio de trabajo</div>
+          <button id="nav-dashboard" class="nav-item active" onclick="navigate('dashboard')">Dashboard</button>
+          <button id="nav-projects" class="nav-item" onclick="navigate('projects')">Proyectos</button>
+          <button id="nav-requirements" class="nav-item" onclick="navigate('requirements')">Requerimientos</button>
+          <button id="nav-executions" class="nav-item" onclick="navigate('executions')">Ejecuciones <span id="navRunningPill" class="nav-pill" style="display:none">1</span></button>
+          <button id="nav-approvals" class="nav-item" onclick="navigate('approvals')">Aprobaciones <span id="navApprovalPill" class="nav-pill" style="display:none">0</span></button>
+          <button id="nav-deliverables" class="nav-item" onclick="navigate('deliverables')">Entregables</button>
         </div>
-        <div id="mdModeToggle" class="mode-toggle">
-          <button id="btnPreview" class="active" onclick="setMdMode('preview')">Preview</button>
-          <button id="btnRaw" onclick="setMdMode('raw')">Raw</button>
+
+        <div id="adminNavGroup" class="nav-group">
+          <div class="nav-label">Administración</div>
+          <button id="nav-agents" class="nav-item" onclick="navigate('agents')">Agentes IA</button>
+          <button id="nav-policies" class="nav-item" onclick="navigate('policies')">Políticas</button>
+          <button id="nav-config" class="nav-item" onclick="navigate('config')">Configuración</button>
         </div>
       </div>
 
-      <div id="gateBox" class="gate-box" style="display:none">
-        <h3>⏸ Esta etapa requiere tu aprobación para continuar</h3>
-        <p id="gateDesc"></p>
-        <div id="gateGovernanceSummary" style="margin-bottom:10px"></div>
-        <div class="gate-controls">
-          <input type="text" id="approverInput" placeholder="Tu rol (ej. TechLead)" />
-          <input type="text" id="commentInput" placeholder="Comentarios, cambios que quieres pedir o motivo de rechazo..." />
+      <div class="sidebar-footer">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <span id="sseBadge" class="badge green">● En vivo</span>
+          <button class="secondary" style="padding:4px 9px;font-size:0.74rem" onclick="openTour(0)">? Guía</button>
         </div>
-        <div class="gate-actions">
-          <button class="approve" onclick="submitGateDecision('approve')">✓ Aprobar y Continuar</button>
-          <button class="changes" onclick="submitGateDecision('request_changes')">✏️ Pedir cambios (Re-generar)</button>
-          <button class="reject" onclick="submitGateDecision('reject')">✕ Rechazar y Detener</button>
+        <label style="font-size:0.72rem;color:var(--muted)">Vista por rol:
+          <select id="roleSelect" onchange="applyRoleView()" style="margin-top:4px;padding:6px 8px;font-size:0.78rem">
+            <option value="admin">Administrador (Todo)</option>
+            <option value="po">Product Owner (Negocio)</option>
+            <option value="lead">Technical Lead</option>
+            <option value="dev">Desarrollador</option>
+          </select>
+        </label>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <div class="main-area">
+      <div class="topbar">
+        <div class="topbar-crumb">Fénix Workspace / <strong id="topbarTitle">Dashboard</strong></div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <span id="providerTopBadge" class="badge blue">Motor IA</span>
+          <span id="policyTopBadge" class="badge">🛡 Políticas</span>
         </div>
       </div>
 
-      <div id="stageGovernanceBox"></div>
-      <div id="stageDeliverableTabs" class="tabs"></div>
-      <div id="stageFeedbackBox"></div>
-      <div id="artifactPreview" class="md-preview" style="display:none"></div>
-      <pre id="artifactViewer" class="raw-view"></pre>
-      <div id="detailEmpty" class="empty-state">Aún no hay entregables seleccionados. Ejecuta el flujo o haz clic en una etapa completada.</div>
-    </div>
+      <div class="content">
+        <!-- PANTALLA 01: DASHBOARD -->
+        <section id="view-dashboard" class="view active">
+          <div class="page-head">
+            <div>
+              <h1>Centro de desarrollo</h1>
+              <p>Gestiona el ciclo de vida de tus productos impulsados por IA.</p>
+            </div>
+            <button id="btnNewReqHero" onclick="navigate('requirements')">+ Nueva solicitud</button>
+          </div>
 
-    <!-- TECHNICAL MODE (Collapsed by default) -->
-    <div id="techSection" class="tech-section">
-      <button class="tech-toggle" onclick="toggleTech()">
-        <span>🔧 Modo técnico (Logs en vivo, archivos JSON y agentes configurados)</span>
-        <span id="techChevron">▼ Mostrar</span>
-      </button>
-      <div id="techBody" class="tech-body">
-        <div style="min-width:0">
-          <h2 style="margin:0 0 8px;font-size:0.82rem;color:var(--muted);text-transform:uppercase">Actividad en Vivo (EventBus SSE)</h2>
-          <div id="feedContainer" class="feed"></div>
-          <h2 style="margin:14px 0 8px;font-size:0.82rem;color:var(--muted);text-transform:uppercase">Todos los archivos en _fenix/artifacts</h2>
-          <div id="allArtifactsTabs" class="tabs"></div>
-        </div>
-        <div style="min-width:0">
-          <h2 style="margin:0 0 8px;font-size:0.82rem;color:var(--muted);text-transform:uppercase">Agentes Disponibles</h2>
-          <div id="agentsContainer"></div>
-        </div>
+          <div class="kpi-grid">
+            <div class="kpi"><div class="kpi-bar" style="background:var(--blue)"></div><div><div id="kpiProjects" class="kpi-val">0</div><div class="kpi-lbl">Proyectos activos</div></div></div>
+            <div class="kpi"><div class="kpi-bar" style="background:var(--accent)"></div><div><div id="kpiRunning" class="kpi-val">0</div><div class="kpi-lbl">Desarrollos en curso</div></div></div>
+            <div class="kpi"><div class="kpi-bar" style="background:var(--yellow)"></div><div><div id="kpiPending" class="kpi-val">0</div><div class="kpi-lbl">Por aprobar</div></div></div>
+            <div class="kpi"><div class="kpi-bar" style="background:var(--green)"></div><div><div id="kpiCompleted" class="kpi-val">0</div><div class="kpi-lbl">Entregas completadas</div></div></div>
+          </div>
+
+          <div class="card">
+            <h2>Proyectos recientes</h2>
+            <div id="dashboardProjects"></div>
+            <div id="dashboardAlertBar" class="alert-bar" onclick="navigate('approvals')">
+              <span id="dashboardAlertText">Requiere tu atención: decisiones pendientes</span>
+              <span>Ir a Aprobaciones →</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- PROYECTOS -->
+        <section id="view-projects" class="view">
+          <div class="page-head">
+            <div>
+              <h1>Proyectos del espacio de trabajo</h1>
+              <p>Especificaciones de producto detectadas automáticamente en tu workspace.</p>
+            </div>
+            <button onclick="navigate('requirements')">+ Nueva solicitud</button>
+          </div>
+          <div id="projectsList"></div>
+        </section>
+
+        <!-- PANTALLA 03: REQUERIMIENTOS -->
+        <section id="view-requirements" class="view">
+          <div class="page-head">
+            <div>
+              <h1>Nueva solicitud de desarrollo</h1>
+              <p>Describe lo que necesitas en lenguaje natural; Fénix selecciona el flujo y el equipo IA automáticamente.</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="field">
+              <label>Proyecto</label>
+              <select id="reqProjectSelect"></select>
+            </div>
+            <div class="field">
+              <label>Tipo de solicitud</label>
+              <div class="choice-row">
+                <button type="button" class="choice-btn selected" data-type="feature" onclick="selectReqType(this)">Nueva funcionalidad</button>
+                <button type="button" class="choice-btn" data-type="bug" onclick="selectReqType(this)">Corrección de error</button>
+                <button type="button" class="choice-btn" data-type="improvement" onclick="selectReqType(this)">Mejora existente</button>
+                <button type="button" class="choice-btn" data-type="refactor" onclick="selectReqType(this)">Refactorización</button>
+              </div>
+            </div>
+            <div class="field">
+              <label>Título</label>
+              <input type="text" id="reqTitle" placeholder="Ej. Implementar cancelación de reservas" />
+            </div>
+            <div class="field">
+              <label>Describe lo que necesitas</label>
+              <textarea id="reqDesc" placeholder="Ej. Los clientes deben poder cancelar una reserva hasta 24 horas antes de la fecha programada. El sistema debe notificar al cliente y liberar automáticamente la disponibilidad."></textarea>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:14px;flex-wrap:wrap">
+              <div>
+                <label style="display:block;font-size:0.74rem;font-weight:700;letter-spacing:0.06em;color:var(--muted);text-transform:uppercase;margin-bottom:7px">Prioridad</label>
+                <div class="prio-row">
+                  <button type="button" class="prio-btn" data-prio="low" onclick="selectReqPrio(this)">Baja</button>
+                  <button type="button" class="prio-btn selected" data-prio="medium" onclick="selectReqPrio(this)">Media</button>
+                  <button type="button" class="prio-btn" data-prio="high" onclick="selectReqPrio(this)">Alta</button>
+                </div>
+              </div>
+              <button id="btnSubmitReq" onclick="submitRequirement()">Analizar requerimiento con IA</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Solicitudes recientes</h2>
+            <div id="requestsHistoryList"></div>
+          </div>
+        </section>
+
+        <!-- PANTALLA 02: EJECUCIONES (MISSION CONTROL) -->
+        <section id="view-executions" class="view">
+          <div class="page-head">
+            <div>
+              <h1 id="execTitle">Seguimiento de ejecución</h1>
+              <p id="execCrumb">Selecciona un proyecto o crea una solicitud para ver el progreso en vivo.</p>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <span id="execStatusBadge" class="badge">Listo</span>
+              <button id="btnQuickRun" class="secondary" onclick="quickStartPipeline()">▶ Ejecutar flujo</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+              <strong style="font-size:0.88rem">Progreso estimado de ejecución</strong>
+              <strong id="execPctLabel" style="color:var(--accent);font-size:1.1rem">0%</strong>
+            </div>
+            <div class="prog-track" style="width:100%;height:10px"><div id="execProgFill" class="prog-fill" style="width:0%"></div></div>
+            <div id="execProgSub" style="font-size:0.78rem;color:var(--muted);margin-top:6px">Esperando ejecución...</div>
+
+            <div class="exec-metrics">
+              <div><strong id="metricElapsed">00m 00s</strong> Tiempo transcurrido</div>
+              <div><strong id="metricAgents">0</strong> Agentes activos</div>
+              <div><strong id="metricIssues">0</strong> Incidencias</div>
+            </div>
+
+            <div id="execStepper" class="stepper-circles"></div>
+
+            <div class="subtabs">
+              <button class="subtab active" data-sub="summary" onclick="setExecTab('summary')">Resumen</button>
+              <button class="subtab" data-sub="req" onclick="setExecTab('req')">Requerimientos</button>
+              <button class="subtab" data-sub="agents" onclick="setExecTab('agents')">Agentes y Políticas</button>
+              <button class="subtab" data-sub="deliverables" onclick="setExecTab('deliverables')">Entregables y Evidencias</button>
+              <button class="subtab tech-only" data-sub="activity" onclick="setExecTab('activity')">Actividad técnica (SSE)</button>
+            </div>
+
+            <div id="execTabBody"></div>
+          </div>
+
+          <div class="card">
+            <h2>Historial de ejecuciones</h2>
+            <div id="execHistoryTable"></div>
+          </div>
+        </section>
+
+        <!-- PANTALLA 05: APROBACIONES -->
+        <section id="view-approvals" class="view">
+          <div class="page-head">
+            <div>
+              <h1>Aprobaciones pendientes</h1>
+              <p>Decisiones humanas trazables sobre arquitectura, calidad y despliegues.</p>
+            </div>
+            <span id="approvalsCountBadge" class="badge yellow">0 pendientes</span>
+          </div>
+
+          <div id="pendingApprovalsContainer"></div>
+
+          <div class="card">
+            <h2>Historial de decisiones</h2>
+            <div id="approvalsAuditList"></div>
+          </div>
+        </section>
+
+        <!-- PANTALLA 04: ENTREGABLES -->
+        <section id="view-deliverables" class="view">
+          <div class="page-head">
+            <div>
+              <h1>Entregables del desarrollo</h1>
+              <p id="delivSub">Resultados y evidencias del ciclo de vida agrupados por etapa.</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="secondary" onclick="generateCode(false)">👁 Preview Código</button>
+              <button class="secondary" onclick="generateCode(true)">💾 Escribir Código</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div id="deliverablesGroupedList"></div>
+            <details class="tech-only" style="margin-top:14px;font-size:0.82rem;color:var(--muted)">
+              <summary style="cursor:pointer;color:var(--blue);font-weight:600">Ver artefactos técnicos y archivos originales (_fenix/artifacts)</summary>
+              <div id="rawArtifactsButtons" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px"></div>
+            </details>
+          </div>
+
+          <div id="delivViewerCard" class="card" style="display:none">
+            <div class="viewer-bar">
+              <strong id="viewerFileTitle">Documento</strong>
+              <div class="mode-toggle">
+                <button id="btnModePreview" class="active" onclick="setMdMode('preview')">Preview</button>
+                <button id="btnModeRaw" onclick="setMdMode('raw')">Raw</button>
+              </div>
+            </div>
+            <div id="mdPreviewBox" class="md-preview"></div>
+            <pre id="mdRawBox" class="raw-view"></pre>
+          </div>
+        </section>
+
+        <!-- ADMIN: AGENTES IA -->
+        <section id="view-agents" class="view">
+          <div class="page-head">
+            <div>
+              <h1>Agentes IA</h1>
+              <p>Equipo base en <code>fenix-system/agents/</code> + agentes personalizados en <code>.fenix/agents/</code>.</p>
+            </div>
+          </div>
+          <div id="adminAgentsGrid" class="two-col"></div>
+        </section>
+
+        <!-- ADMIN: POLÍTICAS -->
+        <section id="view-policies" class="view">
+          <div class="page-head">
+            <div>
+              <h1>Políticas de Ingeniería</h1>
+              <p id="policiesSub">Catálogo centralizado verificado por SHA-256.</p>
+            </div>
+          </div>
+          <div id="adminPoliciesGrid" class="two-col"></div>
+        </section>
+
+        <!-- ADMIN: CONFIGURACIÓN -->
+        <section id="view-config" class="view">
+          <div class="page-head">
+            <div>
+              <h1>Configuración del espacio de trabajo</h1>
+              <p>Selecciona tu motor de IA (suscripciones, local o dry-run) y políticas de aprobación.</p>
+            </div>
+          </div>
+          <div class="card" style="max-width:640px">
+            <div class="field">
+              <label>Motor de IA por defecto</label>
+              <select id="cfgProviderSelect"></select>
+            </div>
+            <div class="field">
+              <label style="display:flex;align-items:center;gap:8px;text-transform:none;font-size:0.88rem;color:var(--text)">
+                <input type="checkbox" id="cfgAutoApprove" style="width:auto" /> Aprobar gates automáticamente (modo CI / sin pausas)
+              </label>
+            </div>
+            <button onclick="saveConfig()">Guardar configuración</button>
+            <span id="cfgSavedMsg" style="margin-left:10px;font-size:0.82rem;color:var(--green)"></span>
+          </div>
+        </section>
       </div>
     </div>
   </div>
@@ -264,8 +455,7 @@
     <h3 id="tourTitle"></h3>
     <div id="tourBody"></div>
     <div class="tour-footer">
-      <div id="tourDots" class="tour-dots"></div>
-      <div style="display:flex;gap:6px">
+      <div style="display:flex;gap:6px;margin-left:auto">
         <button class="secondary" style="padding:6px 10px;font-size:0.78rem" id="tourPrevBtn" onclick="stepTour(-1)">Atrás</button>
         <button class="secondary" style="padding:6px 10px;font-size:0.78rem" onclick="closeTour()">Salir</button>
         <button style="padding:6px 12px;font-size:0.78rem" id="tourNextBtn" onclick="stepTour(1)">Siguiente</button>
@@ -274,464 +464,571 @@
   </div>
 
   <script>
-    let currentStatus = null;
+    let st = null;
+    let currentView = 'dashboard';
+    let currentExecTab = 'summary';
     let selectedStageName = null;
-    let activeFileName = '';
-    let activeFileContent = '';
-    let mdViewMode = 'preview';
-    let livePollTimer = null;
+    let reqType = 'feature';
+    let reqPrio = 'medium';
+    let viewerFile = '';
+    let viewerContent = '';
+    let mdMode = 'preview';
+    let pollTimer = null;
 
-    const STAGE_LABELS = {
-      Analysis: 'Análisis',
-      Discovery: 'Descubrimiento',
-      Requirements: 'Requisitos',
-      Design: 'Diseño y Arquitectura',
-      Architecture: 'Arquitectura',
-      Implementation: 'Implementación',
-      Development: 'Desarrollo',
-      Testing: 'Pruebas',
-      Review: 'Revisión',
-      Deployment: 'Despliegue'
+    const STAGE_MAP = {
+      Analysis: 'Análisis', Discovery: 'Descubrimiento', Requirements: 'Requisitos',
+      Design: 'Diseño', Architecture: 'Arquitectura', Implementation: 'Implementación',
+      Development: 'Desarrollo', Testing: 'Pruebas', Review: 'Revisión', Deployment: 'Despliegue'
     };
-
-    const EVENT_LABELS = {
-      FeatureRequested: 'Nueva funcionalidad (flujo completo)',
-      ProductUpdated: 'Actualización de producto',
-      CodeCommitted: 'Revisión de cambios de código',
-      ReleaseRequested: 'Preparar lanzamiento'
+    const VIEW_TITLES = {
+      dashboard: 'Dashboard', projects: 'Proyectos', requirements: 'Requerimientos',
+      executions: 'Ejecuciones', approvals: 'Aprobaciones', deliverables: 'Entregables',
+      agents: 'Agentes IA', policies: 'Políticas', config: 'Configuración'
     };
+    const TYPE_LABELS = { feature: 'Nueva funcionalidad', bug: 'Corrección de error', improvement: 'Mejora existente', refactor: 'Refactorización' };
 
-    const STATUS_LABELS = {
-      Completed: '✓ Listo',
-      Running: '⏳ En curso',
-      Suspended: '⏸ Tu revisión',
-      Failed: '✗ Error',
-      Rejected: '✕ Rechazado'
-    };
+    function hStage(n) { return STAGE_MAP[n] || n; }
+    function esc(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
-    function humanStage(name) { return STAGE_LABELS[name] || name; }
-    function humanEvent(ev) { return EVENT_LABELS[ev] || ev; }
-    function humanStatus(st) { return STATUS_LABELS[st] || st; }
-    function humanProc(name) {
-      return (name || '').replace(/Processor$/i, '').replace(/([a-z])([A-Z])/g, '$1 $2');
-    }
-
-    function toggleOptions() {
-      document.getElementById('optionsDrawer').classList.toggle('open');
-    }
-    function toggleTech() {
-      const body = document.getElementById('techBody');
-      const open = body.classList.toggle('open');
-      document.getElementById('techChevron').textContent = open ? '▲ Ocultar' : '▼ Mostrar';
-    }
-    function syncPills() {
-      const fdlSel = document.getElementById('fdlSelect');
-      const provSel = document.getElementById('providerSelect');
-      const fdlLabel = fdlSel.options[fdlSel.selectedIndex]?.textContent || 'Sin especificar';
-      document.getElementById('projectNameLabel').textContent = fdlLabel.replace(/\.fdl$/i, '');
-      document.getElementById('providerPill').textContent = provSel.value || 'IA';
+    function navigate(view) {
+      currentView = view;
+      document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+      const target = document.getElementById('view-' + view);
+      if (target) target.classList.add('active');
+      document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
+      const nav = document.getElementById('nav-' + view);
+      if (nav) nav.classList.add('active');
+      document.getElementById('topbarTitle').textContent = VIEW_TITLES[view] || view;
+      if (st) renderAll();
     }
 
-    function startLivePoll() {
-      if (livePollTimer) return;
-      livePollTimer = setInterval(() => refreshStatus(), 1500);
+    function applyRoleView() {
+      const role = document.getElementById('roleSelect').value;
+      const isPO = role === 'po';
+      const isAdmin = role === 'admin';
+      document.querySelectorAll('.tech-only').forEach(el => {
+        el.style.display = isPO ? 'none' : '';
+      });
+      document.getElementById('adminNavGroup').style.display = (isPO) ? 'none' : '';
+      document.getElementById('nav-config').style.display = (isAdmin || role === 'lead') ? '' : 'none';
     }
-    function stopLivePoll() {
-      if (!livePollTimer) return;
-      clearInterval(livePollTimer);
-      livePollTimer = null;
+
+    function selectReqType(btn) {
+      document.querySelectorAll('.choice-btn').forEach(b => b.classList.remove('selected'));
+      btn.classList.add('selected');
+      reqType = btn.dataset.type;
+    }
+    function selectReqPrio(btn) {
+      document.querySelectorAll('.prio-btn').forEach(b => b.classList.remove('selected'));
+      btn.classList.add('selected');
+      reqPrio = btn.dataset.prio;
+    }
+
+    function setExecTab(tab) {
+      currentExecTab = tab;
+      document.querySelectorAll('.subtab').forEach(b => b.classList.toggle('active', b.dataset.sub === tab));
+      if (st) renderExecTabBody();
     }
 
     async function refreshStatus() {
       const res = await fetch('/api/status');
-      currentStatus = await res.json();
-      render(currentStatus);
+      st = await res.json();
+      renderAll();
+      if (st.running) {
+        if (!pollTimer) pollTimer = setInterval(refreshStatus, 1500);
+      } else if (pollTimer) {
+        clearInterval(pollTimer); pollTimer = null;
+      }
     }
 
-    function render(st) {
+    function renderAll() {
       const ws = st.workspace || {};
-      document.getElementById('wsBadge').textContent = ws.dir || 'Workspace';
+      const kpis = st.kpis || {};
+      const rep = st.last_report;
 
-      // Populate hidden/options dropdowns once
-      const provSel = document.getElementById('providerSelect');
-      if (provSel.options.length === 0 && st.providers) {
+      // Topbar & Sidebar badges
+      document.getElementById('providerTopBadge').textContent = `IA: ${st.active_provider || 'dry-run'}`;
+      const sha = st.policy_manifest_sha ? ` · SHA ${st.policy_manifest_sha.slice(0, 8)}` : '';
+      document.getElementById('policyTopBadge').textContent = `🛡 ${(st.policies || []).length} políticas${sha}`;
+
+      const appPill = document.getElementById('navApprovalPill');
+      appPill.style.display = kpis.pending_approvals > 0 ? 'inline-block' : 'none';
+      appPill.textContent = kpis.pending_approvals || 0;
+
+      const runPill = document.getElementById('navRunningPill');
+      runPill.style.display = st.running ? 'inline-block' : 'none';
+
+      // Populate selects once
+      const reqProjSel = document.getElementById('reqProjectSelect');
+      if (reqProjSel.options.length === 0 && ws.fdl_files) {
+        ws.fdl_files.forEach(f => {
+          const opt = document.createElement('option');
+          opt.value = f;
+          opt.textContent = f.split(/[/\\]/).pop().replace(/\.fdl$/i, '');
+          reqProjSel.appendChild(opt);
+        });
+      }
+      const cfgProvSel = document.getElementById('cfgProviderSelect');
+      if (cfgProvSel.options.length === 0 && st.providers) {
         st.providers.forEach(p => {
           const opt = document.createElement('option');
           opt.value = p.Name;
           opt.textContent = `${p.Available ? '✓' : '✗'} ${p.Name} (${p.Mode})`;
           if (p.Name === st.active_provider) opt.selected = true;
-          provSel.appendChild(opt);
+          cfgProvSel.appendChild(opt);
         });
       }
-      const evSel = document.getElementById('eventSelect');
-      if (evSel.options.length === 0 && ws.events) {
-        ws.events.forEach(ev => {
-          const opt = document.createElement('option');
-          opt.value = ev;
-          opt.textContent = humanEvent(ev);
-          evSel.appendChild(opt);
-        });
-      }
-      const fdlSel = document.getElementById('fdlSelect');
-      if (fdlSel.options.length === 0 && ws.fdl_files) {
-        ws.fdl_files.forEach(f => {
-          const opt = document.createElement('option');
-          opt.value = f;
-          opt.textContent = f.split(/[/\\]/).pop();
-          opt.title = f;
-          fdlSel.appendChild(opt);
-        });
-      }
-      syncPills();
+      document.getElementById('cfgAutoApprove').checked = !!st.auto_approve;
 
-      // Running state
-      const activeBanner = document.getElementById('activeBanner');
-      const runBtn = document.getElementById('tourRunBtn');
-      if (st.running) {
-        activeBanner.className = 'active-banner visible';
-        activeBanner.textContent = `🔵 Ejecutando automáticamente: ${humanStage(st.active_stage || 'iniciando...')} — ${humanProc(st.active_proc || 'procesando...')}`;
-        runBtn.disabled = true;
-        runBtn.textContent = '⏳ Ejecutando...';
-        startLivePoll();
-      } else {
-        activeBanner.className = 'active-banner';
-        runBtn.disabled = false;
-        runBtn.textContent = '▶ Iniciar Flujo';
-        stopLivePoll();
-      }
+      renderDashboard(ws, kpis, rep);
+      renderProjects(ws, rep);
+      renderRequests();
+      renderExecution(rep);
+      renderApprovals(rep);
+      renderDeliverables(rep);
+      renderAdmin();
+    }
 
-      // Render Master Stepper
-      const rep = st.last_report;
-      const statusBadge = document.getElementById('pipelineStatusBadge');
-      const dag = document.getElementById('dagContainer');
-      if (rep && rep.stages && rep.stages.length > 0) {
-        statusBadge.textContent = humanStatus(rep.status);
+    function renderDashboard(ws, kpis, rep) {
+      document.getElementById('kpiProjects').textContent = kpis.active_projects || 0;
+      document.getElementById('kpiRunning').textContent = kpis.running_count || 0;
+      document.getElementById('kpiPending').textContent = kpis.pending_approvals || 0;
+      document.getElementById('kpiCompleted').textContent = kpis.completed_deliveries || 0;
 
-        // Auto-select suspended stage or latest stage if none selected
-        const suspended = rep.stages.find(s => s.status === 'Suspended');
-        if (!selectedStageName || !rep.stages.some(s => s.stage_name === selectedStageName)) {
-          selectedStageName = suspended ? suspended.stage_name : rep.stages[rep.stages.length - 1].stage_name;
-        } else if (suspended && !st.running && rep.status === 'Suspended' && activeFileName === '') {
-          selectedStageName = suspended.stage_name;
+      const files = ws.fdl_files || [];
+      const container = document.getElementById('dashboardProjects');
+      container.innerHTML = files.map(f => {
+        const name = f.split(/[/\\]/).pop().replace(/\.fdl$/i, '');
+        let pct = 0;
+        if (rep && rep.fdl_path && rep.fdl_path.toLowerCase().includes(name.toLowerCase()) && rep.stages?.length) {
+          const done = rep.stages.filter(s => s.status === 'Completed').length;
+          pct = Math.round((done / rep.stages.length) * 100);
         }
+        return `<div class="proj-row" onclick="openProjectRequest('${esc(f)}')">
+          <div><strong style="color:#fff">${esc(name)}</strong><div style="font-size:0.78rem;color:var(--muted)">${esc(f)}</div></div>
+          <div style="display:flex;align-items:center;gap:12px">
+            <div class="prog-track"><div class="prog-fill ${pct === 100 ? 'done' : ''}" style="width:${pct}%"></div></div>
+            <strong style="min-width:38px;text-align:right;font-size:0.84rem">${pct}%</strong>
+          </div>
+        </div>`;
+      }).join('') || '<div style="color:var(--muted)">No se encontraron archivos .fdl en el workspace.</div>';
 
-        dag.innerHTML = rep.stages.map((s, idx) => {
-          const delivCount = getStageDeliverables(s, st.artifacts || []).length;
-          const isSel = s.stage_name === selectedStageName;
-          const arrow = idx > 0 ? '<div class="step-arrow">→</div>' : '';
-          const metaText = delivCount > 0
-            ? `📄 ${delivCount} ${delivCount === 1 ? 'documento' : 'documentos'}`
-            : (s.status === 'Running' ? 'Generando...' : 'Sin documento');
-          return `${arrow}<button type="button" class="stage ${s.status} ${isSel ? 'selected' : ''}" onclick="selectStage('${s.stage_name}')">
-            <div class="stage-top">
-              <span class="stage-num">PASO ${idx + 1}</span>
-              <span class="stage-status ${s.status}">${humanStatus(s.status)}</span>
-            </div>
-            <div class="stage-name">${humanStage(s.stage_name)}</div>
-            <div class="stage-meta"><span>${metaText}</span></div>
+      const alertBar = document.getElementById('dashboardAlertBar');
+      if (kpis.pending_approvals > 0) {
+        alertBar.classList.add('visible');
+        document.getElementById('dashboardAlertText').textContent = `Requiere tu atención: ${kpis.pending_approvals} decisión(es) pendiente(s)`;
+      } else {
+        alertBar.classList.remove('visible');
+      }
+    }
+
+    function openProjectRequest(fdlPath) {
+      document.getElementById('reqProjectSelect').value = fdlPath;
+      navigate('requirements');
+    }
+
+    function renderProjects(ws, rep) {
+      const files = ws.fdl_files || [];
+      document.getElementById('projectsList').innerHTML = files.map(f => {
+        const name = f.split(/[/\\]/).pop().replace(/\.fdl$/i, '');
+        return `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+          <div><h2 style="margin:0 0 4px">${esc(name)}</h2><div style="font-size:0.8rem;color:var(--muted)">Especificación: <code>${esc(f)}</code></div></div>
+          <div style="display:flex;gap:8px">
+            <button class="secondary" onclick="openProjectRequest('${esc(f)}')">+ Nueva solicitud</button>
+            <button onclick="quickStartPipeline('${esc(f)}')">▶ Ejecutar flujo</button>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    function renderRequests() {
+      const list = st.requests || [];
+      document.getElementById('requestsHistoryList').innerHTML = list.map(r => `
+        <div class="proj-row" onclick="navigate('executions')">
+          <div>
+            <span class="badge blue">${esc(r.id)}</span>
+            <strong style="margin-left:8px;color:#fff">${esc(r.title)}</strong>
+            <div style="font-size:0.78rem;color:var(--muted);margin-top:4px">${esc(r.project_name)} · ${esc(TYPE_LABELS[r.type] || r.type)} · Prioridad ${esc(r.priority)}</div>
+          </div>
+          <span class="badge ${r.status === 'completed' ? 'green' : r.status === 'awaiting_approval' ? 'yellow' : r.status === 'failed' || r.status === 'rejected' ? 'red' : 'blue'}">${esc(r.status)}</span>
+        </div>
+      `).join('') || '<div style="color:var(--muted);font-size:0.85rem">Aún no has creado solicitudes. Usa el formulario arriba para iniciar tu primer desarrollo.</div>';
+    }
+
+    function renderExecution(rep) {
+      const req = st.active_request;
+      document.getElementById('execTitle').textContent = req ? req.title : (rep?.workflow_name || 'Seguimiento de ejecución');
+      document.getElementById('execCrumb').textContent = req
+        ? `${req.project_name} / ${TYPE_LABELS[req.type] || req.type} / ${req.id}`
+        : (rep?.fdl_path ? `Especificación: ${rep.fdl_path.split(/[/\\]/).pop()}` : 'Ejecución del espacio de trabajo');
+
+      const badge = document.getElementById('execStatusBadge');
+      const statusText = st.running ? 'En desarrollo' : (rep?.status || 'Listo');
+      badge.textContent = statusText;
+      badge.className = 'badge ' + (statusText === 'Completed' ? 'green' : statusText === 'Suspended' ? 'yellow' : statusText === 'Failed' || statusText === 'Rejected' ? 'red' : 'blue');
+
+      const stages = rep?.stages || [];
+      const doneCnt = stages.filter(s => s.status === 'Completed').length;
+      const pct = stages.length ? Math.round((doneCnt / stages.length) * 100) : (st.running ? 15 : 0);
+      document.getElementById('execPctLabel').textContent = pct + '%';
+      const fill = document.getElementById('execProgFill');
+      fill.style.width = pct + '%';
+      fill.className = 'prog-fill' + (pct === 100 ? ' done' : '');
+      document.getElementById('execProgSub').textContent = st.running
+        ? `${hStage(st.active_stage || 'Iniciando')} en curso · ${doneCnt} etapas completadas`
+        : `${doneCnt} de ${stages.length} etapas completadas`;
+
+      // Elapsed time & metrics
+      let elapsed = '00m 00s';
+      if (st.running && st.run_started_at) {
+        const secs = Math.max(0, Math.floor((Date.now() - new Date(st.run_started_at).getTime()) / 1000));
+        elapsed = `${String(Math.floor(secs / 60)).padStart(2, '0')}m ${String(secs % 60).padStart(2, '0')}s`;
+      } else if (rep?.duration) {
+        elapsed = Math.max(1, Math.round(rep.duration / 1e9)) + 's';
+      }
+      document.getElementById('metricElapsed').textContent = elapsed;
+      document.getElementById('metricAgents').textContent = st.running ? '1' : '0';
+      const issues = stages.flatMap(s => s.processors || []).filter(p => p.error).length;
+      document.getElementById('metricIssues').textContent = issues;
+
+      // Stepper
+      const stepper = document.getElementById('execStepper');
+      if (stages.length > 0) {
+        if (!selectedStageName || !stages.some(s => s.stage_name === selectedStageName)) {
+          const sus = stages.find(s => s.status === 'Suspended');
+          selectedStageName = sus ? sus.stage_name : stages[stages.length - 1].stage_name;
+        }
+        stepper.innerHTML = stages.map((s, idx) => {
+          const sym = s.status === 'Completed' ? 'OK' : s.status === 'Suspended' ? '⏸' : (idx + 1);
+          const sel = s.stage_name === selectedStageName ? 'selected' : '';
+          return `<button type="button" class="step-node ${s.status} ${sel}" onclick="selectedStageName='${s.stage_name}';renderExecution(st.last_report)">
+            <div class="step-circle">${sym}</div>
+            <div class="step-title">${esc(hStage(s.stage_name))}</div>
+            <div class="step-sub">${esc(s.status)}</div>
           </button>`;
         }).join('');
-
-        renderStageDetail(rep, st.artifacts || []);
       } else {
-        statusBadge.textContent = 'Sin ejecutar';
+        stepper.innerHTML = '<div style="color:var(--muted);font-size:0.84rem">Pulsa "▶ Ejecutar flujo" o crea una nueva solicitud para ver el progreso paso a paso.</div>';
       }
 
-      // Technical Mode: Live Feed, All Artifacts, Agents
-      document.getElementById('feedContainer').innerHTML = (st.feed || []).slice().reverse().map(ev =>
-        `<div class="feed-item"><span class="feed-type">${ev.type}</span> ${escapeHtml(JSON.stringify(ev.payload || {}))}</div>`
-      ).join('') || '<div style="color:var(--muted)">Sin eventos aún.</div>';
+      renderExecTabBody();
 
-      document.getElementById('allArtifactsTabs').innerHTML = (st.artifacts || []).map(name =>
-        `<button class="tab-btn ${activeFileName === name ? 'active' : ''}" onclick="openTechnicalArtifact('${name}')">${name}</button>`
-      ).join('') || '<span style="color:var(--muted);font-size:0.8rem">Sin archivos aún.</span>';
-
-      document.getElementById('agentsContainer').innerHTML = (st.agents || []).map(a =>
-        `<div class="agent-card"><strong>${escapeHtml(a.Name)}</strong> <span class="badge">${escapeHtml(a.Role)} v${escapeHtml(a.Version)}</span><div style="color:var(--muted);margin-top:4px">${escapeHtml(a.Mission || '')}</div></div>`
-      ).join('') || '<div style="color:var(--muted);font-size:0.82rem">Sin agentes en fenix-system/agents</div>';
+      // History table
+      const hist = st.history || [];
+      document.getElementById('execHistoryTable').innerHTML = hist.length
+        ? `<div class="ev-table-wrap"><table class="ev-table">
+            <thead><tr><th>ID</th><th>Proyecto / Solicitud</th><th>Motor</th><th>Etapas</th><th>Estado</th><th>Duración</th></tr></thead>
+            <tbody>${hist.map(h => `<tr>
+              <td><code>${esc(h.request_id || h.run_id)}</code></td>
+              <td><strong>${esc(h.project_name)}</strong>${h.request_title ? ' — ' + esc(h.request_title) : ''}</td>
+              <td>${esc(h.provider)}</td>
+              <td>${h.stages_completed}/${h.stages_total}</td>
+              <td><span class="badge ${h.status === 'Completed' ? 'green' : h.status === 'Suspended' ? 'yellow' : 'red'}">${esc(h.status)}</span></td>
+              <td>${esc(h.duration)}</td>
+            </tr>`).join('')}</tbody></table></div>`
+        : '<div style="color:var(--muted);font-size:0.84rem">Sin ejecuciones registradas aún.</div>';
     }
 
-    function getStageDeliverables(stage, allArtifacts) {
-      const files = [];
-      (stage.processors || []).forEach(p => {
-        if (p.deliverable_file) {
-          files.push({ label: humanProc(p.processor_name), file: p.deliverable_file });
-        } else {
-          const guessMd = `stage-${p.processor_name.toLowerCase()}.md`;
-          if (allArtifacts.includes(guessMd)) {
-            files.push({ label: humanProc(p.processor_name), file: guessMd });
-          } else if (p.processor_name === 'ArchitectureProcessor' && allArtifacts.includes('architecture-blueprint.md')) {
-            files.push({ label: 'Arquitectura', file: 'architecture-blueprint.md' });
-          }
-        }
-      });
-      return files;
-    }
+    function renderExecTabBody() {
+      const box = document.getElementById('execTabBody');
+      const rep = st.last_report;
+      const stages = rep?.stages || [];
+      const stage = stages.find(s => s.stage_name === selectedStageName) || stages[stages.length - 1];
 
-    function selectStage(stageName) {
-      selectedStageName = stageName;
-      activeFileName = '';
-      render(currentStatus);
-    }
+      if (currentExecTab === 'summary') {
+        const teamHtml = (stage?.processors || []).map(p => `
+          <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);font-size:0.84rem">
+            <div><strong>${esc(p.agent_id || p.processor_name)}</strong> <span style="color:var(--muted)">· ${esc(p.processor_name)}</span></div>
+            <span class="badge ${p.status === 'Completed' ? 'green' : p.status === 'Failed' ? 'red' : 'yellow'}">${esc(p.status)}</span>
+          </div>`).join('') || '<div style="color:var(--muted);font-size:0.84rem">Sin agentes en ejecución.</div>';
 
-    function renderStageDetail(rep, allArtifacts) {
-      const stage = (rep.stages || []).find(s => s.stage_name === selectedStageName);
-      if (!stage) return;
+        const recentFeed = (st.feed || []).slice(-6).reverse().map(ev => `
+          <div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--border);font-size:0.82rem">
+            <span>● ${esc(humanEventFeed(ev))}</span>
+            <span style="color:var(--muted)">${new Date(ev.timestamp).toLocaleTimeString()}</span>
+          </div>`).join('') || '<div style="color:var(--muted);font-size:0.84rem">Sin actividad reciente.</div>';
 
-      document.getElementById('detailTitle').textContent = `Entregable: ${humanStage(stage.stage_name)}`;
-      const procs = (stage.processors || []).map(p => humanProc(p.processor_name)).join(', ');
-      document.getElementById('detailSubtitle').textContent =
-        `Estado: ${humanStatus(stage.status)}${procs ? ' · Generado por: ' + procs : ''}`;
-
-      // Gate box if this stage is suspended
-      const gateBox = document.getElementById('gateBox');
-      if (stage.status === 'Suspended' && rep.pending_gate && rep.pending_gate.stage_name === stage.stage_name) {
-        gateBox.style.display = 'block';
-        const approvers = (rep.pending_gate.approvers || []).join(', ') || 'Revisor humano';
-        document.getElementById('gateDesc').textContent =
-          `Revisa el entregable y las evidencias reales de "${humanStage(stage.stage_name)}" abajo antes de decidir. (Aprobador esperado: ${approvers})`;
-        if (!document.getElementById('approverInput').value && rep.pending_gate.approvers?.length) {
-          document.getElementById('approverInput').value = rep.pending_gate.approvers[0];
-        }
-        document.getElementById('gateGovernanceSummary').innerHTML = buildGovernancePillsHtml(stage, rep);
-      } else {
-        gateBox.style.display = 'none';
-      }
-
-      // Render stage governance: policies applied (SHA-256) + real validation evidence table
-      document.getElementById('stageGovernanceBox').innerHTML = buildStageGovernanceHtml(stage, rep);
-
-      // Error or Rejection feedback box
-      const fbBox = document.getElementById('stageFeedbackBox');
-      const errs = (stage.processors || []).filter(p => p.error).map(p => `<div class="err-box"><strong>${escapeHtml(humanProc(p.processor_name))}:</strong> ${escapeHtml(p.error)}</div>`).join('');
-      const rej = stage.status === 'Rejected' && stage.gate
-        ? `<div class="err-box"><strong>✕ Rechazado por ${escapeHtml(stage.gate.approved_by || 'usuario')}:</strong> ${escapeHtml(stage.gate.comment || 'Sin motivo especificado')}</div>`
-        : '';
-      fbBox.innerHTML = errs + rej;
-
-      // Deliverables tabs for this stage
-      const deliverables = getStageDeliverables(stage, allArtifacts);
-      const tabsEl = document.getElementById('stageDeliverableTabs');
-      if (deliverables.length > 0) {
-        tabsEl.innerHTML = deliverables.map(d =>
-          `<button class="tab-btn ${activeFileName === d.file ? 'active' : ''}" onclick="loadArtifact('${d.file}')">📄 ${escapeHtml(d.label)}</button>`
-        ).join('');
-        const targetFile = deliverables.some(d => d.file === activeFileName) ? activeFileName : deliverables[0].file;
-        if (activeFileName !== targetFile) {
-          loadArtifact(targetFile);
-        }
-      } else {
-        tabsEl.innerHTML = '';
-        if (!activeFileName) {
-          document.getElementById('mdModeToggle').classList.remove('visible');
-          document.getElementById('artifactPreview').style.display = 'none';
-          document.getElementById('artifactViewer').style.display = 'none';
-          const empty = document.getElementById('detailEmpty');
-          empty.style.display = 'block';
-          empty.textContent = stage.status === 'Running'
-            ? `⏳ Generando entregable de ${humanStage(stage.stage_name)}... se mostrará automáticamente al terminar.`
-            : `Esta etapa aún no tiene un documento legible (.md). Ejecuta el flujo para generarlo o revisa el Modo técnico abajo.`;
-        }
-      }
-    }
-
-    function statusCssClass(st) {
-      if (st === 'PASS') return 'PASS';
-      if (st === 'FAIL') return 'FAIL';
-      if (st === 'NOT RUN') return 'NOTRUN';
-      return 'NA';
-    }
-
-    function buildGovernancePillsHtml(stage, rep) {
-      const procs = stage.processors || [];
-      const pills = [];
-      procs.forEach(p => {
-        if (p.agent_id) {
-          pills.push(`<span class="gov-pill">🤖 ${escapeHtml(p.agent_id)}${p.agent_version ? ' v' + escapeHtml(p.agent_version) : ''}</span>`);
-        }
-        if (p.applied_policies && p.applied_policies.length > 0) {
-          const shaShort = p.policy_manifest_sha256 ? ` · SHA ${escapeHtml(p.policy_manifest_sha256.slice(0, 8))}` : '';
-          pills.push(`<span class="gov-pill sha">🛡 ${p.applied_policies.length} políticas verificadas${shaShort}</span>`);
-        }
-        if (p.self_heal_attempts && p.self_heal_attempts > 0) {
-          pills.push(`<span class="gov-pill code">🩹 Auto-corregido (${p.self_heal_attempts} ${p.self_heal_attempts === 1 ? 'intento' : 'intentos'})</span>`);
-        }
-      });
-      if (rep.generated_dir && (stage.stage_name === 'Implementation' || stage.stage_name === 'Testing' || stage.stage_name === 'Review')) {
-        const count = (rep.generated_files || []).length;
-        pills.push(`<span class="gov-pill code">💾 Código real: ${escapeHtml(rep.generated_dir)} (${count} archivos)</span>`);
-      }
-      const allEv = procs.flatMap(p => p.validations || []);
-      if (allEv.length > 0) {
-        const passCnt = allEv.filter(e => e.status === 'PASS').length;
-        const failCnt = allEv.filter(e => e.status === 'FAIL').length;
-        pills.push(`<span class="gov-pill">🧪 Evidencias: ${passCnt} PASS${failCnt > 0 ? ' · ' + failCnt + ' FAIL' : ''} / ${allEv.length}</span>`);
-      }
-      return pills.length ? `<div class="gov-badges">${pills.join('')}</div>` : '';
-    }
-
-    function buildStageGovernanceHtml(stage, rep) {
-      const procs = stage.processors || [];
-      const pillsHtml = buildGovernancePillsHtml(stage, rep);
-      const allPolicies = Array.from(new Set(procs.flatMap(p => p.applied_policies || [])));
-      const allEv = procs.flatMap(p => (p.validations || []).map(ev => ({ ...ev, proc: p.processor_name })));
-      if (!pillsHtml && allPolicies.length === 0 && allEv.length === 0) return '';
-
-      let policiesHtml = '';
-      if (allPolicies.length > 0) {
-        policiesHtml = `<details class="gov-details">
-          <summary>Ver las ${allPolicies.length} políticas aplicadas en esta etapa</summary>
-          <div class="policy-chips">${allPolicies.map(p => `<span class="policy-chip">${escapeHtml(p)}</span>`).join('')}</div>
-        </details>`;
-      }
-
-      let evTableHtml = '';
-      if (allEv.length > 0) {
-        const rows = allEv.map(ev => `<tr>
-          <td><strong>${escapeHtml(ev.validator_id)}</strong></td>
-          <td><code>${escapeHtml(ev.control_id || '-')}</code></td>
-          <td><code>${escapeHtml(ev.tool_or_command || '-')}</code></td>
-          <td><span class="ev-status ${statusCssClass(ev.status)}">${escapeHtml(ev.status)}</span></td>
-          <td style="color:var(--muted)">${escapeHtml(ev.reason || '')}</td>
-        </tr>`).join('');
-        evTableHtml = `<div class="ev-table-wrap">
-          <table class="ev-table">
-            <thead><tr><th>Validador</th><th>Control</th><th>Herramienta / Comando</th><th>Estado</th><th>Evidencia / Motivo</th></tr></thead>
-            <tbody>${rows}</tbody>
-          </table>
+        box.innerHTML = `<div class="two-col">
+          <div><h3 style="margin:0 0 8px;font-size:0.9rem;color:#fff">Equipo IA (${stage ? esc(hStage(stage.stage_name)) : 'General'})</h3>${teamHtml}</div>
+          <div><h3 style="margin:0 0 8px;font-size:0.9rem;color:#fff">Actividad reciente</h3>${recentFeed}</div>
         </div>`;
+      } else if (currentExecTab === 'req') {
+        const req = st.active_request;
+        box.innerHTML = req
+          ? `<div style="font-size:0.9rem"><strong>${esc(req.id)} — ${esc(req.title)}</strong><p style="color:var(--muted)">${esc(req.description || 'Sin descripción adicional.')}</p><span class="badge blue">${esc(TYPE_LABELS[req.type] || req.type)}</span> <span class="badge yellow">Prioridad: ${esc(req.priority)}</span></div>`
+          : '<div style="color:var(--muted);font-size:0.85rem">Ejecución lanzada directamente sobre la especificación FDL. Crea una solicitud en "Requerimientos" para adjuntar contexto de negocio.</div>';
+      } else if (currentExecTab === 'agents') {
+        const procs = stage?.processors || [];
+        box.innerHTML = procs.map(p => `
+          <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px">
+              <strong>🤖 ${esc(p.agent_id || p.processor_name)}</strong>
+              ${p.agent_version ? `<span class="badge">v${esc(p.agent_version)}</span>` : ''}
+              ${p.applied_policies?.length ? `<span class="badge blue">🛡 ${p.applied_policies.length} políticas SHA-256</span>` : ''}
+              ${p.self_heal_attempts ? `<span class="badge green">🩹 Auto-corregido (${p.self_heal_attempts})</span>` : ''}
+            </div>
+            <div style="font-size:0.78rem;color:var(--muted)">${(p.applied_policies || []).map(x => `<code>${esc(x)}</code>`).join(' ')}</div>
+          </div>`).join('') || '<div style="color:var(--muted)">Sin agentes registrados en esta etapa.</div>';
+      } else if (currentExecTab === 'deliverables') {
+        const procs = stage?.processors || [];
+        const evs = procs.flatMap(p => p.validations || []);
+        const files = procs.filter(p => p.deliverable_file).map(p => p.deliverable_file);
+        const evRows = evs.map(e => `<tr>
+          <td><strong>${esc(e.validator_id)}</strong></td><td><code>${esc(e.control_id)}</code></td>
+          <td><code>${esc(e.tool_or_command)}</code></td>
+          <td><span class="badge ${e.status === 'PASS' ? 'green' : e.status === 'FAIL' ? 'red' : 'yellow'}">${esc(e.status)}</span></td>
+          <td style="color:var(--muted)">${esc(e.reason)}</td>
+        </tr>`).join('');
+        box.innerHTML = `
+          ${files.length ? `<div style="margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap">${files.map(f => `<button class="secondary" onclick="openDeliverableFile('${esc(f)}')">📄 Ver ${esc(f)}</button>`).join('')}</div>` : ''}
+          ${rep?.generated_dir ? `<div style="margin-bottom:12px"><span class="badge green">💾 Código generado: ${esc(rep.generated_dir)} (${(rep.generated_files || []).length} archivos)</span></div>` : ''}
+          ${evs.length ? `<div class="ev-table-wrap"><table class="ev-table"><thead><tr><th>Validador</th><th>Control</th><th>Comando</th><th>Estado</th><th>Evidencia</th></tr></thead><tbody>${evRows}</tbody></table></div>` : '<div style="color:var(--muted);font-size:0.84rem">Sin evidencias de validación registradas en esta etapa.</div>'}
+        `;
+      } else if (currentExecTab === 'activity') {
+        box.innerHTML = `<div class="feed">${(st.feed || []).slice().reverse().map(ev => `<div class="feed-item"><span style="color:var(--blue);font-weight:700">${esc(ev.type)}</span> ${esc(JSON.stringify(ev.payload || {}))}</div>`).join('') || 'Sin eventos.'}</div>`;
       }
-
-      return `<div class="gov-box">${pillsHtml}${policiesHtml}${evTableHtml}</div>`;
     }
 
-    async function openTechnicalArtifact(name) {
-      await loadArtifact(name);
-      document.getElementById('detailCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    function humanEventFeed(ev) {
+      const p = ev.payload || {};
+      switch (ev.type) {
+        case 'workflow.started': return `Flujo iniciado (${p.provider || 'IA'})`;
+        case 'stage.started': return `Etapa "${hStage(p.stage)}" iniciada`;
+        case 'stage.completed': return `Etapa "${hStage(p.stage)}" completada`;
+        case 'processor.started': return `Agente ${p.agent || p.processor} trabajando`;
+        case 'processor.completed': return `Entregable generado por ${p.processor}`;
+        case 'gate.suspended': return `Pausado para aprobación humana en "${hStage(p.stage)}"`;
+        case 'gate.decision': return `Decisión humana registrada: ${p.decision}`;
+        case 'self_heal.started': return `Auto-reparación iniciada (intento ${p.attempt})`;
+        case 'self_heal.succeeded': return `Pruebas auto-reparadas con éxito`;
+        case 'workflow.completed': return `Flujo completado exitosamente`;
+        default: return ev.type;
+      }
     }
 
-    async function loadArtifact(name) {
-      const res = await fetch('/api/artifact?name=' + encodeURIComponent(name));
-      const data = await res.json();
-      activeFileName = name;
-      activeFileContent = data.content || data.error || '';
-      renderArtifactView();
-      // Update active tab styling
-      document.querySelectorAll('.tab-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.getAttribute('onclick')?.includes(`'${name}'`));
-      });
-    }
+    function renderApprovals(rep) {
+      const container = document.getElementById('pendingApprovalsContainer');
+      const isPending = rep && rep.status === 'Suspended' && rep.pending_gate;
+      document.getElementById('approvalsCountBadge').textContent = isPending ? '1 pendiente' : '0 pendientes';
 
-    function setMdMode(mode) {
-      mdViewMode = mode;
-      document.getElementById('btnPreview').classList.toggle('active', mode === 'preview');
-      document.getElementById('btnRaw').classList.toggle('active', mode === 'raw');
-      renderArtifactView();
-    }
+      if (isPending) {
+        const g = rep.pending_gate;
+        const stage = (rep.stages || []).find(s => s.stage_name === g.stage_name);
+        const deliv = (stage?.processors || []).find(p => p.deliverable_file)?.deliverable_file || '';
+        const evs = (stage?.processors || []).flatMap(p => p.validations || []);
+        const passCnt = evs.filter(e => e.status === 'PASS').length;
+        const approverDef = (g.approvers && g.approvers[0]) || 'TechLead';
 
-    function renderArtifactView() {
-      const isMd = activeFileName.toLowerCase().endsWith('.md');
-      const toggle = document.getElementById('mdModeToggle');
-      const previewEl = document.getElementById('artifactPreview');
-      const rawEl = document.getElementById('artifactViewer');
-      const emptyEl = document.getElementById('detailEmpty');
-
-      emptyEl.style.display = 'none';
-      toggle.classList.toggle('visible', isMd);
-
-      if (isMd && mdViewMode === 'preview') {
-        previewEl.innerHTML = renderMarkdown(activeFileContent);
-        previewEl.style.display = 'block';
-        rawEl.style.display = 'none';
+        container.innerHTML = `<div class="approval-card">
+          <h3>Aprobación de ${esc(hStage(g.stage_name))}</h3>
+          <div class="approval-meta">${esc(st.active_request ? `${st.active_request.project_name} / ${st.active_request.id}` : (rep.workflow_name || 'Pipeline'))} · Gate: ${esc(g.gate_name)} · Evidencias reales: ${passCnt}/${evs.length} PASS</div>
+          <p style="font-size:0.86rem;color:var(--text);margin:0 0 12px">La etapa <strong>${esc(hStage(g.stage_name))}</strong> ha finalizado su propuesta. Revisa el entregable y decide si continuar, solicitar cambios o detener el flujo.</p>
+          <div style="display:grid;grid-template-columns:200px 1fr;gap:10px;margin-bottom:12px">
+            <input type="text" id="apActor" value="${esc(approverDef)}" placeholder="Tu rol" />
+            <input type="text" id="apComment" placeholder="Observaciones, cambios solicitados o motivo de rechazo..." />
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            ${deliv ? `<button class="secondary" onclick="openDeliverableFile('${esc(deliv)}')">Revisar propuesta</button>` : ''}
+            <button class="changes" onclick="submitGateDecision('request_changes')">Solicitar cambios</button>
+            <button class="reject" onclick="submitGateDecision('reject')">Rechazar</button>
+            <button class="approve" onclick="submitGateDecision('approve')">Aprobar</button>
+          </div>
+        </div>`;
       } else {
-        rawEl.textContent = activeFileContent;
-        rawEl.style.display = 'block';
-        previewEl.style.display = 'none';
+        container.innerHTML = '<div class="card" style="color:var(--muted);text-align:center;padding:28px">✅ No tienes aprobaciones pendientes en este momento.</div>';
       }
+
+      const audits = st.approvals || [];
+      document.getElementById('approvalsAuditList').innerHTML = audits.length
+        ? `<div class="ev-table-wrap"><table class="ev-table"><thead><tr><th>Fecha</th><th>Etapa</th><th>Decisión</th><th>Responsable</th><th>Comentario</th></tr></thead><tbody>${audits.map(a => `<tr>
+            <td>${new Date(a.timestamp).toLocaleString()}</td>
+            <td>${esc(hStage(a.stage_name))}</td>
+            <td><span class="badge ${a.decision === 'approve' ? 'green' : a.decision === 'reject' ? 'red' : 'blue'}">${esc(a.decision)}</span></td>
+            <td>${esc(a.actor)}</td>
+            <td style="color:var(--muted)">${esc(a.comment || '-')}</td>
+          </tr>`).join('')}</tbody></table></div>`
+        : '<div style="color:var(--muted);font-size:0.84rem">Aún no hay decisiones registradas.</div>';
     }
 
-    async function emitEvent() {
-      const runBtn = document.getElementById('tourRunBtn');
-      runBtn.disabled = true;
-      runBtn.textContent = '⏳ Iniciando...';
-      selectedStageName = null;
-      activeFileName = '';
-      await fetch('/api/emit', {
+    function renderDeliverables(rep) {
+      const arts = st.artifacts || [];
+      const groups = [
+        { num: 1, title: 'Análisis funcional', desc: 'Historias, requerimientos y criterios de aceptación', match: ['stage-discoveryprocessor.md', 'stage-requirementsprocessor.md'] },
+        { num: 2, title: 'Arquitectura de software', desc: 'Diagramas, decisiones y modelo de datos', match: ['stage-architectureprocessor.md', 'architecture-blueprint.md'] },
+        { num: 3, title: 'Código fuente', desc: 'Archivos generados, cambios y diferencias', match: ['stage-backendprocessor.md', 'stage-frontendprocessor.md', 'stage-developmentprocessor.md'] },
+        { num: 4, title: 'Informe de pruebas', desc: 'Pruebas unitarias, integración y cobertura real', match: ['stage-testprocessor.md', 'stage-qaprocessor.md'] },
+        { num: 5, title: 'Calidad y seguridad', desc: 'Hallazgos, vulnerabilidades y revisión', match: ['stage-codereviewprocessor.md'] },
+        { num: 6, title: 'Paquete de entrega', desc: 'Versión, documentación y notas de lanzamiento', match: ['stage-deploymentprocessor.md'] }
+      ];
+
+      document.getElementById('deliverablesGroupedList').innerHTML = groups.map(g => {
+        const found = g.match.find(f => arts.includes(f));
+        return `<div class="deliv-row" onclick="${found ? `openDeliverableFile('${found}')` : ''}">
+          <div style="display:flex;align-items:center;gap:14px">
+            <div class="deliv-num">${g.num}</div>
+            <div><strong style="color:#fff">${g.title}</strong><div style="font-size:0.78rem;color:var(--muted)">${g.desc}</div></div>
+          </div>
+          <span class="badge ${found ? 'green' : ''}">${found ? 'Disponible' : 'Pendiente'}</span>
+        </div>`;
+      }).join('');
+
+      document.getElementById('rawArtifactsButtons').innerHTML = arts.map(a =>
+        `<button class="secondary" style="padding:5px 10px;font-size:0.76rem" onclick="openDeliverableFile('${esc(a)}')">${esc(a)}</button>`
+      ).join('');
+    }
+
+    function renderAdmin() {
+      document.getElementById('adminAgentsGrid').innerHTML = (st.agents || []).map(a => `
+        <div class="card" style="margin-bottom:0">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+            <strong>${esc(a.Name)}</strong>
+            <span class="badge ${a.SourceLayer === 'project' ? 'blue' : ''}">${esc(a.Role)} · v${esc(a.Version)} (${esc(a.SourceLayer || 'system')})</span>
+          </div>
+          <div style="font-size:0.82rem;color:var(--muted)">${esc(a.Mission || a.Description)}</div>
+        </div>`).join('');
+
+      document.getElementById('policiesSub').textContent = `Catálogo verificado: ${(st.policies || []).length} políticas · SHA-256 ${st.policy_manifest_sha || 'n/a'}`;
+      document.getElementById('adminPoliciesGrid').innerHTML = (st.policies || []).map(p => `
+        <div class="card" style="margin-bottom:0">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+            <strong>${esc(p.name)}</strong>
+            <span class="badge">${esc(p.id)} v${esc(p.version)}</span>
+          </div>
+          <div style="font-size:0.78rem;color:var(--muted)">Capa: ${esc(p.source_layer || 'system')}</div>
+        </div>`).join('');
+    }
+
+    async function submitRequirement() {
+      const title = document.getElementById('reqTitle').value.trim();
+      if (!title) { alert('Escribe un título para tu solicitud.'); return; }
+      const btn = document.getElementById('btnSubmitReq');
+      btn.disabled = true; btn.textContent = '⏳ Iniciando análisis...';
+      const res = await fetch('/api/requests', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
-          event: document.getElementById('eventSelect').value,
-          fdl_path: document.getElementById('fdlSelect').value,
-          provider: document.getElementById('providerSelect').value,
-          auto_approve: document.getElementById('autoApprove').checked
+          fdl_path: document.getElementById('reqProjectSelect').value,
+          type: reqType,
+          title,
+          description: document.getElementById('reqDesc').value.trim(),
+          priority: reqPrio
         })
       });
-      startLivePoll();
+      btn.disabled = false; btn.textContent = 'Analizar requerimiento con IA';
+      if (!res.ok) { const e = await res.json(); alert(e.error || 'Error al iniciar'); return; }
+      document.getElementById('reqTitle').value = '';
+      document.getElementById('reqDesc').value = '';
+      navigate('executions');
+      refreshStatus();
+    }
+
+    async function quickStartPipeline(fdlOverride) {
+      const ws = st.workspace || {};
+      const fdl = fdlOverride || (ws.fdl_files && ws.fdl_files[0]) || '';
+      const ev = (ws.events && ws.events[0]) || 'FeatureRequested';
+      await fetch('/api/emit', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ event: ev, fdl_path: fdl, provider: st.active_provider, auto_approve: !!st.auto_approve })
+      });
+      navigate('executions');
       setTimeout(refreshStatus, 200);
     }
 
     async function submitGateDecision(decision) {
-      const comment = document.getElementById('commentInput').value.trim();
+      const comment = (document.getElementById('apComment')?.value || '').trim();
       if (decision === 'request_changes' && !comment) {
-        alert('Escribe en el campo de comentarios qué cambios quieres pedir antes de re-generar.');
-        document.getElementById('commentInput').focus();
+        alert('Escribe qué cambios quieres solicitar antes de re-generar.');
         return;
       }
-      activeFileName = '';
       await fetch('/api/approve', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
           decision,
-          approved_by: document.getElementById('approverInput').value,
+          approved_by: document.getElementById('apActor')?.value || 'TechLead',
           comment,
-          provider: document.getElementById('providerSelect').value,
-          auto_approve: document.getElementById('autoApprove').checked
+          provider: st.active_provider,
+          auto_approve: !!st.auto_approve
         })
       });
-      document.getElementById('commentInput').value = '';
-      startLivePoll();
-      setTimeout(refreshStatus, 200);
+      navigate('executions');
+      setTimeout(refreshStatus, 250);
     }
 
-    async function generateCode(apply) {
-      const res = await fetch('/api/generate', {
+    async function saveConfig() {
+      const provider = document.getElementById('cfgProviderSelect').value;
+      const auto_approve = document.getElementById('cfgAutoApprove').checked;
+      await fetch('/api/config', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          fdl_path: document.getElementById('fdlSelect').value,
-          provider: document.getElementById('providerSelect').value,
-          apply
-        })
+        body: JSON.stringify({ provider, auto_approve })
       });
-      const data = await res.json();
-      activeFileName = 'code-preview.md';
-      const changes = data.changes || data.Changes || [];
-      if (changes.length > 0) {
-        activeFileContent = `# ${apply ? '💾 Código Escrito en Disco' : '👁 Vista Previa de Código a Generar'}\n\n` +
-          `Carpeta destino: \`${data.target_dir || data.TargetDir || '.'}\`\n\n` +
-          changes.map(c => `## \`${c.path || c.Path}\` (${c.action || c.Action || 'create'})\n\n\`\`\`\n${c.content || c.Content || ''}\n\`\`\``).join('\n\n');
-      } else {
-        activeFileName = 'code-generate.json';
-        activeFileContent = JSON.stringify(data, null, 2);
-      }
-      renderArtifactView();
+      document.getElementById('cfgSavedMsg').textContent = '✓ Guardado';
+      setTimeout(() => { document.getElementById('cfgSavedMsg').textContent = ''; }, 2500);
       refreshStatus();
     }
 
-    function escapeHtml(s) {
-      return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    async function openDeliverableFile(name) {
+      navigate('deliverables');
+      const res = await fetch('/api/artifact?name=' + encodeURIComponent(name));
+      const data = await res.json();
+      viewerFile = name;
+      viewerContent = data.content || data.error || '';
+      document.getElementById('delivViewerCard').style.display = 'block';
+      document.getElementById('viewerFileTitle').textContent = name;
+      renderViewer();
+      document.getElementById('delivViewerCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
+
+    async function generateCode(apply) {
+      const ws = st.workspace || {};
+      const fdl = (st.active_request && st.active_request.fdl_path) || (ws.fdl_files && ws.fdl_files[0]) || '';
+      const res = await fetch('/api/generate', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ fdl_path: fdl, provider: st.active_provider, apply })
+      });
+      const data = await res.json();
+      viewerFile = 'code-preview.md';
+      const changes = data.changes || data.Changes || [];
+      viewerContent = changes.length
+        ? `# ${apply ? '💾 Código Escrito en Disco' : '👁 Vista Previa de Código'}\n\nCarpeta: \`${data.target_dir || data.TargetDir || '.'}\`\n\n` +
+          changes.map(c => `## \`${c.path || c.Path}\`\n\n\`\`\`\n${c.content || c.Content || ''}\n\`\`\``).join('\n\n')
+        : JSON.stringify(data, null, 2);
+      document.getElementById('delivViewerCard').style.display = 'block';
+      document.getElementById('viewerFileTitle').textContent = apply ? 'Código Escrito' : 'Preview de Código';
+      renderViewer();
+      refreshStatus();
+    }
+
+    function setMdMode(m) {
+      mdMode = m;
+      document.getElementById('btnModePreview').classList.toggle('active', m === 'preview');
+      document.getElementById('btnModeRaw').classList.toggle('active', m === 'raw');
+      renderViewer();
+    }
+
+    function renderViewer() {
+      const isMd = viewerFile.toLowerCase().endsWith('.md');
+      const p = document.getElementById('mdPreviewBox');
+      const r = document.getElementById('mdRawBox');
+      if (isMd && mdMode === 'preview') {
+        p.innerHTML = renderMarkdown(viewerContent);
+        p.style.display = 'block'; r.style.display = 'none';
+      } else {
+        r.textContent = viewerContent;
+        r.style.display = 'block'; p.style.display = 'none';
+      }
+    }
+
     function inlineMd(s) {
-      return escapeHtml(s)
-        .replace(/`([^`]+)`/g, '<code>$1</code>')
-        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-        .replace(/\*([^*]+)\*/g, '<em>$1</em>');
+      return esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/\*([^*]+)\*/g, '<em>$1</em>');
     }
     function renderMarkdown(md) {
       const lines = md.replace(/\r\n/g, '\n').split('\n');
-      let html = '', inCode = false, codeBuf = [], inList = false, listTag = 'ul', inTable = false, tableRows = [];
-      const flushList = () => { if (inList) { html += `</${listTag}>`; inList = false; } };
+      let html = '', inCode = false, codeBuf = [], inList = false, inTable = false, tableRows = [];
+      const flushList = () => { if (inList) { html += '</ul>'; inList = false; } };
       const flushTable = () => {
         if (!inTable) return;
         let t = '<table>';
@@ -741,49 +1038,37 @@
           const tag = idx === 0 ? 'th' : 'td';
           t += '<tr>' + cells.map(c => `<${tag}>${inlineMd(c)}</${tag}>`).join('') + '</tr>';
         });
-        html += t + '</table>';
-        inTable = false; tableRows = [];
+        html += t + '</table>'; inTable = false; tableRows = [];
       };
       for (const line of lines) {
-        if (line.trim().startsWith('```')) {
-          flushList(); flushTable();
-          if (!inCode) { inCode = true; codeBuf = []; }
-          else { html += `<pre><code>${escapeHtml(codeBuf.join('\n'))}</code></pre>`; inCode = false; }
-          continue;
-        }
+        if (line.trim().startsWith('```')) { flushList(); flushTable(); if (!inCode) { inCode = true; codeBuf = []; } else { html += `<pre><code>${esc(codeBuf.join('\n'))}</code></pre>`; inCode = false; } continue; }
         if (inCode) { codeBuf.push(line); continue; }
-        if (/^\s*\|.*\|\s*$/.test(line)) { flushList(); inTable = true; tableRows.push(line.trim()); continue; }
-        else flushTable();
-        const trimmed = line.trim();
-        if (trimmed === '') { flushList(); continue; }
-        if (/^---+$/.test(trimmed)) { flushList(); html += '<hr />'; continue; }
-        const h = trimmed.match(/^(#{1,4})\s+(.*)$/);
+        if (/^\s*\|.*\|\s*$/.test(line)) { flushList(); inTable = true; tableRows.push(line.trim()); continue; } else flushTable();
+        const t = line.trim();
+        if (!t) { flushList(); continue; }
+        const h = t.match(/^(#{1,4})\s+(.*)$/);
         if (h) { flushList(); html += `<h${h[1].length}>${inlineMd(h[2])}</h${h[1].length}>`; continue; }
-        const ul = trimmed.match(/^[-*]\s+(.*)$/);
-        if (ul) { if (!inList || listTag !== 'ul') { flushList(); listTag = 'ul'; html += '<ul>'; inList = true; } html += `<li>${inlineMd(ul[1])}</li>`; continue; }
-        const ol = trimmed.match(/^\d+\.\s+(.*)$/);
-        if (ol) { if (!inList || listTag !== 'ol') { flushList(); listTag = 'ol'; html += '<ol>'; inList = true; } html += `<li>${inlineMd(ol[1])}</li>`; continue; }
-        flushList();
-        html += `<p>${inlineMd(trimmed)}</p>`;
+        const ul = t.match(/^[-*]\s+(.*)$/);
+        if (ul) { if (!inList) { html += '<ul>'; inList = true; } html += `<li>${inlineMd(ul[1])}</li>`; continue; }
+        flushList(); html += `<p>${inlineMd(t)}</p>`;
       }
       flushList(); flushTable();
-      if (inCode) html += `<pre><code>${escapeHtml(codeBuf.join('\n'))}</code></pre>`;
+      if (inCode) html += `<pre><code>${esc(codeBuf.join('\n'))}</code></pre>`;
       return html;
     }
 
-    // Spotlight Guided Tour
+    // Spotlight Tour
     const tourSteps = [
-      { target: '#tourRunBtn', prefer: 'bottom', title: '1. Inicia tu flujo en 1 clic', body: '<p>Fénix detecta automáticamente tu proyecto y su flujo principal. Solo pulsa <strong>▶ Iniciar Flujo</strong> y observa el avance automático en vivo.</p>' },
-      { target: '#tourOptionsBtn', prefer: 'bottom', title: '2. Opciones avanzadas (opcional)', body: '<p>Si quieres cambiar de motor de IA (Antigravity, Codex, Dry-Run), cambiar de archivo de proyecto o activar auto-aprobación, todo está ordenado aquí.</p>' },
-      { target: '#dagCard', prefer: 'bottom', title: '3. Haz clic en cualquier etapa', body: '<p>Cada tarjeta muestra una fase del proyecto (Análisis, Diseño, Implementación, Pruebas, Revisión...). Haz clic en cualquiera para ver el documento que generó.</p>' },
-      { target: '#detailCard', prefer: 'top', title: '4. Revisa entregables y aprueba o pide cambios', body: '<p>Aquí lees cada documento en formato bonito (<strong>Preview</strong> o <strong>Raw</strong>). Cuando una etapa requiera tu aprobación, verás aquí mismo los botones <strong>Aprobar</strong>, <strong>Pedir cambios</strong> o <strong>Rechazar</strong>.</p>' },
-      { target: '#tourCodeBtns', prefer: 'bottom', title: '5. Genera el código real', body: '<p>Usa <strong>👁 Preview Código</strong> para revisar los archivos propuestos antes de guardarlos, y <strong>💾 Escribir Código</strong> cuando estés listo.</p>' }
+      { target: '#btnNewReqHero', title: '1. Solicita en lenguaje natural', body: '<p>Pulsa <strong>+ Nueva solicitud</strong> para pedir una nueva funcionalidad, corrección de error o mejora sin escribir eventos técnicos.</p>' },
+      { target: '#nav-executions', title: '2. Sigue el desarrollo en vivo', body: '<p>En <strong>Ejecuciones</strong> ves el progreso %, las etapas, el equipo IA trabajando, el código generado y los tests reales en tiempo real.</p>' },
+      { target: '#nav-approvals', title: '3. Control humano en Aprobaciones', body: '<p>Aquí revisas propuestas con evidencias reales de validación y decides: <strong>Aprobar</strong>, <strong>Solicitar cambios</strong> o <strong>Rechazar</strong>.</p>' },
+      { target: '#nav-deliverables', title: '4. Entregables organizados', body: '<p>Todos los resultados agrupados en 6 bloques claros (Análisis, Arquitectura, Código, Pruebas, Calidad y Entrega) con vista <strong>Preview / Raw</strong>.</p>' },
+      { target: '#roleSelect', title: '5. Vista adaptada a tu rol', body: '<p>Cambia entre <em>Product Owner, Tech Lead, Desarrollador o Administrador</em> para adaptar la interfaz a tu perfil.</p>' }
     ];
     let tourIdx = 0, tourActive = false;
-
-    function openTour(idx) {
-      tourActive = true;
-      tourIdx = Math.max(0, Math.min(idx, tourSteps.length - 1));
+    function openTour(i) {
+      navigate('dashboard');
+      tourActive = true; tourIdx = Math.max(0, Math.min(i, tourSteps.length - 1));
       document.getElementById('tourBackdrop').classList.add('visible');
       document.getElementById('tourSpotlight').classList.add('visible');
       document.getElementById('tourPopover').classList.add('visible');
@@ -794,61 +1079,36 @@
       document.getElementById('tourBackdrop').classList.remove('visible');
       document.getElementById('tourSpotlight').classList.remove('visible');
       document.getElementById('tourPopover').classList.remove('visible');
-      try { localStorage.setItem('fenix_tour_v3_seen', '1'); } catch (_) {}
+      try { localStorage.setItem('fenix_tour_v4_seen', '1'); } catch (_) {}
     }
-    function stepTour(delta) {
-      if (tourIdx + delta >= tourSteps.length) { closeTour(); return; }
-      openTour(tourIdx + delta);
-    }
+    function stepTour(d) { if (tourIdx + d >= tourSteps.length) { closeTour(); return; } openTour(tourIdx + d); }
     function renderTour() {
       const s = tourSteps[tourIdx];
       document.getElementById('tourBadge').textContent = `Paso ${tourIdx + 1} de ${tourSteps.length}`;
       document.getElementById('tourTitle').textContent = s.title;
       document.getElementById('tourBody').innerHTML = s.body;
       document.getElementById('tourPrevBtn').style.visibility = tourIdx === 0 ? 'hidden' : 'visible';
-      document.getElementById('tourNextBtn').textContent = tourIdx === tourSteps.length - 1 ? '¡Listo!' : 'Siguiente';
-      document.getElementById('tourDots').innerHTML = tourSteps.map((_, i) => `<span class="tour-dot ${i === tourIdx ? 'active' : ''}"></span>`).join('');
-      const el = document.querySelector(s.target);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+      document.getElementById('tourNextBtn').textContent = tourIdx === tourSteps.length - 1 ? '¡Empezar!' : 'Siguiente';
       positionTour();
-      setTimeout(positionTour, 260);
     }
     function positionTour() {
       if (!tourActive) return;
-      const s = tourSteps[tourIdx];
-      const el = document.querySelector(s.target);
+      const el = document.querySelector(tourSteps[tourIdx].target);
       if (!el) return;
-      const spot = document.getElementById('tourSpotlight');
-      const pop = document.getElementById('tourPopover');
-      const arrow = document.getElementById('tourArrow');
-      const r = el.getBoundingClientRect();
-      const pad = 6;
-      spot.style.top = Math.max(4, r.top - pad) + 'px';
-      spot.style.left = Math.max(4, r.left - pad) + 'px';
+      const spot = document.getElementById('tourSpotlight'), pop = document.getElementById('tourPopover'), arrow = document.getElementById('tourArrow');
+      const r = el.getBoundingClientRect(), pad = 6;
+      spot.style.top = Math.max(4, r.top - pad) + 'px'; spot.style.left = Math.max(4, r.left - pad) + 'px';
       spot.style.width = Math.min(window.innerWidth - 8, r.width + pad * 2) + 'px';
       spot.style.height = Math.min(window.innerHeight - 8, r.height + pad * 2) + 'px';
-      const popRect = pop.getBoundingClientRect();
-      const popW = popRect.width || 350, popH = popRect.height || 170, gap = 14;
-      const vw = window.innerWidth, vh = window.innerHeight;
-      let side = s.prefer || 'bottom';
-      if (side === 'bottom' && r.bottom + popH + gap > vh - 12) side = 'top';
-      if (side === 'top' && r.top - popH - gap < 12) side = 'bottom';
-      let top = 0, left = Math.max(12, Math.min(vw - popW - 12, r.left + r.width / 2 - popW / 2));
-      arrow.className = 'tour-arrow';
-      if (side === 'bottom') { top = Math.min(vh - popH - 12, r.bottom + gap); arrow.classList.add('top'); }
-      else { top = Math.max(12, r.top - popH - gap); arrow.classList.add('bottom'); }
+      const popW = pop.offsetWidth || 350, popH = pop.offsetHeight || 160, gap = 14;
+      let side = (r.bottom + popH + gap <= window.innerHeight - 12) ? 'bottom' : 'top';
+      let left = Math.max(12, Math.min(window.innerWidth - popW - 12, r.left + r.width / 2 - popW / 2));
+      let top = side === 'bottom' ? Math.min(window.innerHeight - popH - 12, r.bottom + gap) : Math.max(12, r.top - popH - gap);
+      arrow.className = 'tour-arrow ' + (side === 'bottom' ? 'top' : 'bottom');
       arrow.style.left = Math.max(18, Math.min(popW - 32, (r.left + r.width / 2) - left - 7)) + 'px';
-      pop.style.top = top + 'px';
-      pop.style.left = left + 'px';
+      pop.style.top = top + 'px'; pop.style.left = left + 'px';
     }
     window.addEventListener('resize', positionTour);
-    window.addEventListener('scroll', positionTour, true);
-    window.addEventListener('keydown', (e) => {
-      if (!tourActive) return;
-      if (e.key === 'Escape') closeTour();
-      else if (e.key === 'ArrowRight' || e.key === 'Enter') stepTour(1);
-      else if (e.key === 'ArrowLeft' && tourIdx > 0) stepTour(-1);
-    });
 
     const es = new EventSource('/api/events');
     es.onmessage = () => refreshStatus();
@@ -856,11 +1116,7 @@
     es.onopen = () => { document.getElementById('sseBadge').textContent = '● En vivo'; };
 
     refreshStatus();
-    try {
-      if (!localStorage.getItem('fenix_tour_v3_seen')) {
-        setTimeout(() => openTour(0), 350);
-      }
-    } catch (_) {}
+    try { if (!localStorage.getItem('fenix_tour_v4_seen')) setTimeout(() => openTour(0), 400); } catch (_) {}
   </script>
 </body>
 </html>

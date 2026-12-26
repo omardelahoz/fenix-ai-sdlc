@@ -41,15 +41,23 @@ type Server struct {
 	agentsDir    string
 	artifactsDir string
 	resolveProv  ProviderResolver
+	store        *uiStore
 
-	mu          sync.RWMutex
-	lastReport  *runtime.WorkflowRunReport
-	lastCodeGen *runtime.CodeGenResult
-	running     bool
-	activeStage string
-	activeProc  string
-	feed        []LiveEvent
-	sseClients  map[chan LiveEvent]struct{}
+	mu              sync.RWMutex
+	lastReport      *runtime.WorkflowRunReport
+	lastCodeGen     *runtime.CodeGenResult
+	running         bool
+	runStartedAt    time.Time
+	activeStage     string
+	activeProc      string
+	activeRequestID string
+	defaultProvider string
+	autoApprove     bool
+	requests        []RequirementRequest
+	history         []ExecutionHistoryEntry
+	approvals       []ApprovalAuditEntry
+	feed            []LiveEvent
+	sseClients      map[chan LiveEvent]struct{}
 }
 
 // NewServer constructs a Mission Control UI server for workspaceDir.
@@ -69,11 +77,16 @@ func NewServer(workspaceDir, agentsDir, artifactsDir string, resolver ProviderRe
 		}
 	}
 
+	st := newUIStore(artifactsDir)
 	s := &Server{
 		workspaceDir: workspaceDir,
 		agentsDir:    agentsDir,
 		artifactsDir: artifactsDir,
 		resolveProv:  resolver,
+		store:        st,
+		requests:     st.loadRequests(),
+		history:      st.loadHistory(),
+		approvals:    st.loadApprovals(),
 		sseClients:   make(map[chan LiveEvent]struct{}),
 	}
 	s.loadExistingReport()
@@ -92,6 +105,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/approve", s.handleApprove)
 	mux.HandleFunc("/api/generate", s.handleGenerate)
 	mux.HandleFunc("/api/artifact", s.handleArtifact)
+	mux.HandleFunc("/api/requests", s.handleRequests)
+	mux.HandleFunc("/api/history", s.handleHistory)
+	mux.HandleFunc("/api/config", s.handleConfig)
 
 	return mux
 }
@@ -239,19 +255,46 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	ws, wsErr := host.LoadWorkspace(s.workspaceDir)
 	agentList, _ := agents.LoadLayeredAgents(s.agentsDir, filepath.Join(s.workspaceDir, ".fenix", "agents"))
 	policyList, _ := policies.LoadLayeredPolicies(filepath.Join("fenix-system", "policies"), filepath.Join(s.workspaceDir, ".fenix", "policies"))
+	manifestSHA := ""
+	if _, repVal, err := policies.NewPolicyResolver("fenix-system"); err == nil && repVal != nil {
+		manifestSHA = repVal.ManifestSHA256
+	}
 	activeProv, activeModel, provSource := config.ResolveProviderName("", "")
 
 	s.mu.RLock()
 	rep := s.lastReport
 	codeGen := s.lastCodeGen
 	running := s.running
+	runStartedAt := s.runStartedAt
 	activeStage := s.activeStage
 	activeProc := s.activeProc
+	activeReqID := s.activeRequestID
+	defProv := s.defaultProvider
+	autoApp := s.autoApprove
+	reqsCopy := append([]RequirementRequest(nil), s.requests...)
+	histCopy := append([]ExecutionHistoryEntry(nil), s.history...)
+	appCopy := append([]ApprovalAuditEntry(nil), s.approvals...)
 	feedCopy := append([]LiveEvent(nil), s.feed...)
 	s.mu.RUnlock()
 
+	if defProv != "" {
+		activeProv = defProv
+		provSource = "dashboard-config"
+	}
+
+	var activeReq *RequirementRequest
+	for i := range reqsCopy {
+		if reqsCopy[i].ID == activeReqID {
+			rCopy := reqsCopy[i]
+			activeReq = &rCopy
+			break
+		}
+	}
+
+	activeProjects := 0
 	wsSummary := map[string]any{"dir": s.workspaceDir}
 	if wsErr == nil && ws != nil {
+		activeProjects = len(ws.FDLFiles)
 		wsSummary = map[string]any{
 			"dir":           ws.RootDir,
 			"version_token": ws.VersionToken,
@@ -268,21 +311,52 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		wsSummary["error"] = wsErr.Error()
 	}
 
+	pendingApprovals := 0
+	if rep != nil && rep.Status == "Suspended" && rep.PendingGate != nil {
+		pendingApprovals = 1
+	}
+	completedDeliveries := 0
+	for _, h := range histCopy {
+		if h.Status == "Completed" {
+			completedDeliveries++
+		}
+	}
+	if completedDeliveries == 0 && rep != nil && rep.Status == "Completed" {
+		completedDeliveries = 1
+	}
+	runningCount := 0
+	if running {
+		runningCount = 1
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
-		"workspace":       wsSummary,
-		"providers":       config.DetectProviders(),
-		"active_provider": activeProv,
-		"active_model":    activeModel,
-		"provider_source": provSource,
-		"agents":          agentList,
-		"policies":        policyList,
-		"running":         running,
-		"active_stage":    activeStage,
-		"active_proc":     activeProc,
-		"last_report":     rep,
-		"last_codegen":    codeGen,
-		"feed":            feedCopy,
-		"artifacts":       s.listArtifacts(),
+		"workspace":           wsSummary,
+		"providers":           config.DetectProviders(),
+		"active_provider":     activeProv,
+		"active_model":        activeModel,
+		"provider_source":     provSource,
+		"auto_approve":        autoApp,
+		"agents":              agentList,
+		"policies":            policyList,
+		"policy_manifest_sha": manifestSHA,
+		"running":             running,
+		"run_started_at":      runStartedAt,
+		"active_stage":        activeStage,
+		"active_proc":         activeProc,
+		"active_request":      activeReq,
+		"requests":            reqsCopy,
+		"history":             histCopy,
+		"approvals":           appCopy,
+		"kpis": map[string]int{
+			"active_projects":      activeProjects,
+			"running_count":        runningCount,
+			"pending_approvals":    pendingApprovals,
+			"completed_deliveries": completedDeliveries,
+		},
+		"last_report":  rep,
+		"last_codegen": codeGen,
+		"feed":         feedCopy,
+		"artifacts":    s.listArtifacts(),
 	})
 }
 
@@ -375,12 +449,30 @@ func (s *Server) handleEmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.running = true
+	s.runStartedAt = time.Now().UTC()
 	s.lastReport = &runtime.WorkflowRunReport{
 		Status: "Running",
 		Stages: []runtime.StageExecutionRecord{},
 	}
 	s.mu.Unlock()
 
+	s.runPipelineInBackground(ch, req.Event, req.FDLPath, prov, gateHandler, "")
+
+	writeJSON(w, http.StatusAccepted, map[string]string{
+		"status":   "started",
+		"event":    req.Event,
+		"provider": prov.ProviderName(),
+	})
+}
+
+func (s *Server) runPipelineInBackground(
+	ch *host.CompilerHost,
+	eventName, fdlPath string,
+	prov contracts.AIProvider,
+	gateHandler runtime.GateHandler,
+	requestID string,
+) {
+	started := time.Now().UTC()
 	go func() {
 		defer func() {
 			s.mu.Lock()
@@ -389,32 +481,262 @@ func (s *Server) handleEmit(w http.ResponseWriter, r *http.Request) {
 		}()
 
 		s.broadcast("workflow.started", map[string]any{
-			"event":    req.Event,
-			"provider": prov.ProviderName(),
+			"event":      eventName,
+			"provider":   prov.ProviderName(),
+			"request_id": requestID,
 		})
 
-		reports, runErr := ch.Emit(context.Background(), req.Event, host.EmitOptions{
-			FDLPath:     req.FDLPath,
+		reports, runErr := ch.Emit(context.Background(), eventName, host.EmitOptions{
+			FDLPath:     fdlPath,
 			OutDir:      s.artifactsDir,
 			Provider:    prov,
 			GateHandler: gateHandler,
 			EventSink:   s.broadcast,
 		})
+		var finalRep *runtime.WorkflowRunReport
 		if len(reports) > 0 {
+			finalRep = reports[len(reports)-1]
 			s.mu.Lock()
-			s.lastReport = reports[len(reports)-1]
+			s.lastReport = finalRep
 			s.mu.Unlock()
 		}
 		if runErr != nil {
 			s.broadcast("workflow.failed", map[string]any{"error": runErr.Error()})
 		}
-		s.broadcast("status.refresh", map[string]any{"event": req.Event})
+		s.recordRunOutcome(requestID, fdlPath, prov.ProviderName(), started, finalRep, runErr)
+		s.broadcast("status.refresh", map[string]any{"event": eventName, "request_id": requestID})
 	}()
+}
 
-	writeJSON(w, http.StatusAccepted, map[string]string{
-		"status":   "started",
-		"event":    req.Event,
-		"provider": prov.ProviderName(),
+func (s *Server) recordRunOutcome(requestID, fdlPath, provName string, started time.Time, rep *runtime.WorkflowRunReport, runErr error) {
+	status := "Completed"
+	stagesTotal, stagesDone := 0, 0
+	genDir := ""
+	genCount := 0
+	if rep != nil {
+		status = rep.Status
+		stagesTotal = len(rep.Stages)
+		for _, st := range rep.Stages {
+			if st.Status == "Completed" {
+				stagesDone++
+			}
+		}
+		genDir = rep.GeneratedDir
+		genCount = len(rep.GeneratedFiles)
+	} else if runErr != nil {
+		status = "Failed"
+	}
+
+	projName := strings.TrimSuffix(filepath.Base(fdlPath), filepath.Ext(fdlPath))
+	if projName == "" || projName == "." {
+		projName = filepath.Base(s.workspaceDir)
+	}
+
+	reqTitle := ""
+	s.mu.Lock()
+	if requestID != "" {
+		for i := range s.requests {
+			if s.requests[i].ID == requestID {
+				reqTitle = s.requests[i].Title
+				switch status {
+				case "Suspended":
+					s.requests[i].Status = "awaiting_approval"
+				case "Completed":
+					s.requests[i].Status = "completed"
+				case "Rejected":
+					s.requests[i].Status = "rejected"
+				default:
+					s.requests[i].Status = "failed"
+				}
+				s.requests[i].UpdatedAt = time.Now().UTC()
+				break
+			}
+		}
+		_ = s.store.saveRequests(s.requests)
+	}
+
+	entry := ExecutionHistoryEntry{
+		RunID:           fmt.Sprintf("RUN-%d", time.Now().Unix()),
+		RequestID:       requestID,
+		RequestTitle:    reqTitle,
+		ProjectName:     projName,
+		Provider:        provName,
+		Status:          status,
+		StagesTotal:     stagesTotal,
+		StagesCompleted: stagesDone,
+		GeneratedDir:    genDir,
+		GeneratedCount:  genCount,
+		StartedAt:       started,
+		CompletedAt:     time.Now().UTC(),
+		Duration:        time.Since(started).Round(time.Millisecond).String(),
+	}
+	s.history = append([]ExecutionHistoryEntry{entry}, s.history...)
+	if len(s.history) > 50 {
+		s.history = s.history[:50]
+	}
+	_ = s.store.saveHistory(s.history)
+	s.mu.Unlock()
+}
+
+func (s *Server) handleRequests(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		s.mu.RLock()
+		list := append([]RequirementRequest(nil), s.requests...)
+		s.mu.RUnlock()
+		writeJSON(w, http.StatusOK, map[string]any{"requests": list})
+		return
+
+	case http.MethodPost:
+		var body struct {
+			FDLPath     string `json:"fdl_path"`
+			Type        string `json:"type"`
+			Title       string `json:"title"`
+			Description string `json:"description"`
+			Priority    string `json:"priority"`
+			Provider    string `json:"provider"`
+			AutoApprove *bool  `json:"auto_approve"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		if strings.TrimSpace(body.Title) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "title is required"})
+			return
+		}
+		if body.Type == "" {
+			body.Type = "feature"
+		}
+		if body.Priority == "" {
+			body.Priority = "medium"
+		}
+
+		ws, err := host.LoadWorkspace(s.workspaceDir)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		if body.FDLPath == "" && len(ws.FDLFiles) > 0 {
+			body.FDLPath = ws.FDLFiles[0]
+		}
+		eventName := mapRequestTypeToEvent(body.Type, ws.EventNames())
+		projName := strings.TrimSuffix(filepath.Base(body.FDLPath), filepath.Ext(body.FDLPath))
+		if projName == "" || projName == "." {
+			projName = filepath.Base(s.workspaceDir)
+		}
+
+		s.mu.Lock()
+		if s.running {
+			s.mu.Unlock()
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "a pipeline execution is already running"})
+			return
+		}
+		provName := body.Provider
+		if provName == "" {
+			provName = s.defaultProvider
+		}
+		useAutoApprove := s.autoApprove
+		if body.AutoApprove != nil {
+			useAutoApprove = *body.AutoApprove
+		}
+		now := time.Now().UTC()
+		reqItem := RequirementRequest{
+			ID:          nextRequestID(body.Type, s.requests),
+			ProjectName: projName,
+			FDLPath:     body.FDLPath,
+			Type:        body.Type,
+			Title:       strings.TrimSpace(body.Title),
+			Description: strings.TrimSpace(body.Description),
+			Priority:    body.Priority,
+			EventName:   eventName,
+			Status:      "running",
+			CreatedAt:   now,
+			UpdatedAt:   now,
+		}
+		s.requests = append([]RequirementRequest{reqItem}, s.requests...)
+		_ = s.store.saveRequests(s.requests)
+		s.activeRequestID = reqItem.ID
+		s.running = true
+		s.runStartedAt = now
+		s.lastReport = &runtime.WorkflowRunReport{
+			Status: "Running",
+			Stages: []runtime.StageExecutionRecord{},
+		}
+		s.mu.Unlock()
+
+		prov, err := s.resolveProv(provName, "")
+		if err != nil {
+			s.mu.Lock()
+			s.running = false
+			s.mu.Unlock()
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		ch, err := host.NewCompilerHost(s.workspaceDir)
+		if err != nil {
+			s.mu.Lock()
+			s.running = false
+			s.mu.Unlock()
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+
+		gateHandler := runtime.SuspendOnGateHandler
+		if useAutoApprove {
+			gateHandler = runtime.AutoApproveGateHandler
+		}
+		s.runPipelineInBackground(ch, eventName, body.FDLPath, prov, gateHandler, reqItem.ID)
+
+		writeJSON(w, http.StatusAccepted, map[string]any{
+			"status":  "started",
+			"request": reqItem,
+		})
+		return
+
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
+	s.mu.RLock()
+	list := append([]ExecutionHistoryEntry(nil), s.history...)
+	s.mu.RUnlock()
+	writeJSON(w, http.StatusOK, map[string]any{"history": list})
+}
+
+func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		Provider    string `json:"provider"`
+		AutoApprove *bool  `json:"auto_approve"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	s.mu.Lock()
+	if body.Provider != "" {
+		s.defaultProvider = body.Provider
+	}
+	if body.AutoApprove != nil {
+		s.autoApprove = *body.AutoApprove
+	}
+	defProv := s.defaultProvider
+	autoApp := s.autoApprove
+	s.mu.Unlock()
+
+	s.broadcast("config.updated", map[string]any{
+		"provider":     defProv,
+		"auto_approve": autoApp,
+	})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"provider":     defProv,
+		"auto_approve": autoApp,
 	})
 }
 
@@ -470,6 +792,30 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
 			"comment":     req.Comment,
 		})
 
+		s.mu.Lock()
+		stageName := ""
+		if s.lastReport != nil && s.lastReport.PendingGate != nil {
+			stageName = s.lastReport.PendingGate.StageName
+		} else if s.lastReport != nil {
+			stageName = s.lastReport.SuspendedStage
+		}
+		audit := ApprovalAuditEntry{
+			ID:        fmt.Sprintf("APR-%d", time.Now().Unix()),
+			RequestID: s.activeRequestID,
+			StageName: stageName,
+			Decision:  req.Decision,
+			Actor:     req.ApprovedBy,
+			Comment:   req.Comment,
+			Timestamp: time.Now().UTC(),
+		}
+		s.approvals = append([]ApprovalAuditEntry{audit}, s.approvals...)
+		if len(s.approvals) > 50 {
+			s.approvals = s.approvals[:50]
+		}
+		_ = s.store.saveApprovals(s.approvals)
+		activeReqID := s.activeRequestID
+		s.mu.Unlock()
+
 		rep, runErr := runtime.ResumeWDL(context.Background(), runtime.ResumeOptions{
 			ReportPath:      reportPath,
 			Decision:        req.Decision,
@@ -483,6 +829,7 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
 			s.mu.Lock()
 			s.lastReport = rep
 			s.mu.Unlock()
+			s.recordRunOutcome(activeReqID, rep.FDLPath, prov.ProviderName(), rep.StartedAt, rep, runErr)
 		}
 		if runErr != nil {
 			s.broadcast("workflow.failed", map[string]any{"error": runErr.Error()})
