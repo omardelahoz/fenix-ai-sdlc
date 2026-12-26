@@ -116,7 +116,7 @@ func (p *GenericProcessor) Process(ctx context.Context, input ProcessorInput) (*
 
 	prompt := contracts.Prompt{
 		SystemMessage: fmt.Sprintf("You are the Fénix %s. Analyze the normalized EngineeringIR JSON and produce a concise, structured engineering output for your stage.", p.name),
-		UserMessage:   normalizedIR,
+		UserMessage:   appendHumanFeedback(normalizedIR, input.HumanFeedback),
 	}
 
 	exec := func(execCtx context.Context, pkg *contracts.ExecutionPackage) (*contracts.ExecutionResult, error) {

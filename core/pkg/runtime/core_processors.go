@@ -52,7 +52,7 @@ func (p *DiscoveryProcessor) Process(ctx context.Context, input ProcessorInput) 
 
 	handle, err := executeThroughKernel(ctx, p.kernel, p.provider, p.Name(), p.Version(), "ProductDiscovery",
 		"You are the Fénix Product Discovery Processor. Summarize product vision, target users, business constraints, and high-level feature scope from the EngineeringIR JSON.",
-		normalizedIR, input.SourceArtifact)
+		appendHumanFeedback(normalizedIR, input.HumanFeedback), input.SourceArtifact)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +143,7 @@ func (p *RequirementsProcessor) Process(ctx context.Context, input ProcessorInpu
 
 	handle, err := executeThroughKernel(ctx, p.kernel, p.provider, p.Name(), p.Version(), "RequirementsAnalysis",
 		"You are the Fénix Requirements Processor. Extract traceable functional requirements, acceptance criteria, and verification tests from the EngineeringIR JSON.",
-		normalizedIR, input.SourceArtifact)
+		appendHumanFeedback(normalizedIR, input.HumanFeedback), input.SourceArtifact)
 	if err != nil {
 		return nil, err
 	}
@@ -225,7 +225,7 @@ func (p *DevelopmentProcessor) Process(ctx context.Context, input ProcessorInput
 
 	handle, err := executeThroughKernel(ctx, p.kernel, p.provider, p.Name(), p.Version(), "DevelopmentPlanning",
 		"You are the Fénix Development Processor. Produce a concrete module layout, service interfaces, persistence models, and test plan from the EngineeringIR JSON.",
-		normalizedIR, input.SourceArtifact)
+		appendHumanFeedback(normalizedIR, input.HumanFeedback), input.SourceArtifact)
 	if err != nil {
 		return nil, err
 	}

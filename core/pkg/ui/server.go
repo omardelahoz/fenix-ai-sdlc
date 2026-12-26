@@ -107,14 +107,49 @@ func (s *Server) broadcast(evType string, payload map[string]any) {
 	case "stage.started":
 		if st, ok := payload["stage"].(string); ok {
 			s.activeStage = st
+			s.upsertLiveStageLocked(st, "Running")
 		}
+	case "stage.completed":
+		if st, ok := payload["stage"].(string); ok {
+			s.upsertLiveStageLocked(st, "Completed")
+		}
+	case "stage.failed":
+		if st, ok := payload["stage"].(string); ok {
+			s.upsertLiveStageLocked(st, "Failed")
+		}
+		s.activeStage = ""
+		s.activeProc = ""
 	case "processor.started":
 		if p, ok := payload["processor"].(string); ok {
 			s.activeProc = p
+			s.upsertLiveProcessorLocked(s.activeStage, p, "Running", "", "")
 		}
-	case "processor.completed", "processor.failed":
+	case "processor.completed":
+		if p, ok := payload["processor"].(string); ok {
+			deliv, _ := payload["deliverable"].(string)
+			s.upsertLiveProcessorLocked(s.activeStage, p, "Completed", "", deliv)
+		}
 		s.activeProc = ""
-	case "workflow.completed", "gate.suspended", "stage.failed":
+	case "processor.failed":
+		p, _ := payload["processor"].(string)
+		errMsg, _ := payload["error"].(string)
+		if p != "" {
+			s.upsertLiveProcessorLocked(s.activeStage, p, "Failed", errMsg, "")
+		}
+		s.activeProc = ""
+	case "gate.suspended":
+		if st, ok := payload["stage"].(string); ok {
+			s.upsertLiveStageLocked(st, "Suspended")
+		}
+		s.activeStage = ""
+		s.activeProc = ""
+	case "gate.rejected":
+		if st, ok := payload["stage"].(string); ok {
+			s.upsertLiveStageLocked(st, "Rejected")
+		}
+		s.activeStage = ""
+		s.activeProc = ""
+	case "workflow.completed", "workflow.failed":
 		s.activeStage = ""
 		s.activeProc = ""
 	}
@@ -130,6 +165,56 @@ func (s *Server) broadcast(evType string, payload map[string]any) {
 		}
 	}
 	s.mu.Unlock()
+}
+
+func (s *Server) upsertLiveStageLocked(stageName, status string) {
+	if stageName == "" {
+		return
+	}
+	if s.lastReport == nil {
+		s.lastReport = &runtime.WorkflowRunReport{Status: "Running"}
+	}
+	for i := range s.lastReport.Stages {
+		if s.lastReport.Stages[i].StageName == stageName {
+			s.lastReport.Stages[i].Status = status
+			return
+		}
+	}
+	s.lastReport.Stages = append(s.lastReport.Stages, runtime.StageExecutionRecord{
+		StageName: stageName,
+		Status:    status,
+	})
+}
+
+func (s *Server) upsertLiveProcessorLocked(stageName, procName, status, errMsg, deliverable string) {
+	if stageName == "" || procName == "" {
+		return
+	}
+	s.upsertLiveStageLocked(stageName, "Running")
+	for i := range s.lastReport.Stages {
+		if s.lastReport.Stages[i].StageName != stageName {
+			continue
+		}
+		for j := range s.lastReport.Stages[i].Processors {
+			if s.lastReport.Stages[i].Processors[j].ProcessorName == procName {
+				s.lastReport.Stages[i].Processors[j].Status = status
+				if errMsg != "" {
+					s.lastReport.Stages[i].Processors[j].Error = errMsg
+				}
+				if deliverable != "" {
+					s.lastReport.Stages[i].Processors[j].DeliverableFile = deliverable
+				}
+				return
+			}
+		}
+		s.lastReport.Stages[i].Processors = append(s.lastReport.Stages[i].Processors, runtime.ProcessorExecutionRecord{
+			ProcessorName:   procName,
+			Status:          status,
+			DeliverableFile: deliverable,
+			Error:           errMsg,
+		})
+		return
+	}
 }
 
 func (s *Server) loadExistingReport() {
@@ -223,10 +308,16 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "event: connected\ndata: {\"status\":\"connected\"}\n\n")
 	flusher.Flush()
 
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+
 	for {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-ticker.C:
+			fmt.Fprintf(w, ": ping\n\n")
+			flusher.Flush()
 		case ev := <-ch:
 			data, _ := json.Marshal(ev)
 			fmt.Fprintf(w, "data: %s\n\n", data)
@@ -275,7 +366,16 @@ func (s *Server) handleEmit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.mu.Lock()
+	if s.running {
+		s.mu.Unlock()
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "a pipeline execution is already running"})
+		return
+	}
 	s.running = true
+	s.lastReport = &runtime.WorkflowRunReport{
+		Status: "Running",
+		Stages: []runtime.StageExecutionRecord{},
+	}
 	s.mu.Unlock()
 
 	go func() {
@@ -322,6 +422,7 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
+		Decision        string `json:"decision"`
 		ApprovedBy      string `json:"approved_by"`
 		Comment         string `json:"comment"`
 		Provider        string `json:"provider"`
@@ -329,6 +430,9 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
 		AutoApproveNext bool   `json:"auto_approve"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
+	if req.Decision == "" {
+		req.Decision = "approve"
+	}
 
 	prov, err := s.resolveProv(req.Provider, req.Model)
 	if err != nil {
@@ -338,7 +442,16 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
 
 	reportPath := filepath.Join(s.artifactsDir, "workflow-run.json")
 	s.mu.Lock()
+	if s.running {
+		s.mu.Unlock()
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "a pipeline execution is already running"})
+		return
+	}
 	s.running = true
+	if s.lastReport != nil {
+		s.lastReport.Status = "Running"
+		s.lastReport.PendingGate = nil
+	}
 	s.mu.Unlock()
 
 	go func() {
@@ -348,13 +461,15 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
 			s.mu.Unlock()
 		}()
 
-		s.broadcast("gate.approved", map[string]any{
+		s.broadcast("gate.decision", map[string]any{
+			"decision":    req.Decision,
 			"approved_by": req.ApprovedBy,
 			"comment":     req.Comment,
 		})
 
 		rep, runErr := runtime.ResumeWDL(context.Background(), runtime.ResumeOptions{
 			ReportPath:      reportPath,
+			Decision:        req.Decision,
 			ApprovedBy:      req.ApprovedBy,
 			Comment:         req.Comment,
 			Provider:        prov,

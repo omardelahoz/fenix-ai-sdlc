@@ -14,11 +14,21 @@ import (
 )
 
 // ProcessorInput provides the validated EngineeringIR, its source artifact,
-// and any upstream stage artifact IDs for SPEC-110 dependency chaining.
+// upstream stage artifact IDs (SPEC-110), and optional human reviewer feedback
+// when re-running a stage after a Gate change request.
 type ProcessorInput struct {
 	SourceArtifact      *ir.EngineeringArtifact
 	IR                  *ir.EngineeringIR
 	UpstreamArtifactIDs []string
+	HumanFeedback       string
+}
+
+func appendHumanFeedback(userMsg, feedback string) string {
+	fb := strings.TrimSpace(feedback)
+	if fb == "" {
+		return userMsg
+	}
+	return userMsg + "\n\n### Human Reviewer Feedback (MUST ADDRESS)\n" + fb + "\n"
 }
 
 // ProcessorOutput contains the resulting EngineeringArtifact, optional Markdown deliverable,
@@ -95,7 +105,7 @@ func (p *ArchitectureProcessor) Process(ctx context.Context, input ProcessorInpu
 
 	prompt := contracts.Prompt{
 		SystemMessage: sysMsg,
-		UserMessage:   normalizedIR,
+		UserMessage:   appendHumanFeedback(normalizedIR, input.HumanFeedback),
 	}
 
 	exec := func(execCtx context.Context, pkg *contracts.ExecutionPackage) (*contracts.ExecutionResult, error) {

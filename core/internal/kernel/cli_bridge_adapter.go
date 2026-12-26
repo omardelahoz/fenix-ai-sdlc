@@ -104,7 +104,8 @@ func (a *CLIBridgeAdapter) Chat(ctx context.Context, prompt contracts.Prompt) (c
 	defer cancel()
 
 	promptPayload := formatCLIPrompt(prompt)
-	cmd := a.buildCommand(execCtx, promptPayload)
+	cmd, cleanup := a.buildCommand(execCtx, promptPayload)
+	defer cleanup()
 	if a.config.PromptFlag == "" {
 		cmd.Stdin = strings.NewReader(promptPayload)
 	}
@@ -152,13 +153,14 @@ func (a *CLIBridgeAdapter) Stream(ctx context.Context, prompt contracts.Prompt) 
 
 	execCtx, cancel := context.WithTimeout(ctx, time.Duration(a.config.Timeout)*time.Second)
 	promptPayload := formatCLIPrompt(prompt)
-	cmd := a.buildCommand(execCtx, promptPayload)
+	cmd, cleanup := a.buildCommand(execCtx, promptPayload)
 	if a.config.PromptFlag == "" {
 		cmd.Stdin = strings.NewReader(promptPayload)
 	}
 
 	stdoutPipe, err := cmd.StdoutPipe()
 	if err != nil {
+		cleanup()
 		cancel()
 		close(ch)
 		return ch, fmt.Errorf("%s failed to attach stdout pipe: %w", a.config.Name, err)
@@ -168,6 +170,7 @@ func (a *CLIBridgeAdapter) Stream(ctx context.Context, prompt contracts.Prompt) 
 	cmd.Stderr = &stderr
 
 	if err := cmd.Start(); err != nil {
+		cleanup()
 		cancel()
 		close(ch)
 		return ch, fmt.Errorf("%s failed to start %q: %w", a.config.Name, a.config.Binary, err)
@@ -176,6 +179,7 @@ func (a *CLIBridgeAdapter) Stream(ctx context.Context, prompt contracts.Prompt) 
 	go func() {
 		defer close(ch)
 		defer cancel()
+		defer cleanup()
 
 		scanner := bufio.NewScanner(stdoutPipe)
 		for scanner.Scan() {
@@ -192,13 +196,26 @@ func (a *CLIBridgeAdapter) Stream(ctx context.Context, prompt contracts.Prompt) 
 	return ch, nil
 }
 
-func (a *CLIBridgeAdapter) buildCommand(ctx context.Context, promptPayload string) *exec.Cmd {
+func (a *CLIBridgeAdapter) buildCommand(ctx context.Context, promptPayload string) (*exec.Cmd, func()) {
+	cleanup := func() {}
 	args := append([]string(nil), a.config.Args...)
 	if a.config.Model != "" && a.config.ModelFlag != "" {
 		args = append([]string{a.config.ModelFlag, a.config.Model}, args...)
 	}
 	if a.config.PromptFlag != "" {
-		args = append(args, a.config.PromptFlag, promptPayload)
+		argPayload := promptPayload
+		// Windows CreateProcessW enforces a ~32KB command-line length limit.
+		// Spill large prompts (e.g., complex FDL EngineeringIR JSON) to a temp file.
+		if len(promptPayload) > 12000 {
+			if tmpFile, err := os.CreateTemp("", "fenix-prompt-*.txt"); err == nil {
+				_, _ = tmpFile.WriteString(promptPayload)
+				_ = tmpFile.Close()
+				tmpPath := tmpFile.Name()
+				cleanup = func() { _ = os.Remove(tmpPath) }
+				argPayload = fmt.Sprintf("Read the complete system instructions and EngineeringIR specification from %s and return the requested output directly.", tmpPath)
+			}
+		}
+		args = append(args, a.config.PromptFlag, argPayload)
 	}
 
 	cmd := exec.CommandContext(ctx, a.config.Binary, args...)
@@ -211,7 +228,7 @@ func (a *CLIBridgeAdapter) buildCommand(ctx context.Context, promptPayload strin
 			cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", k, v))
 		}
 	}
-	return cmd
+	return cmd, cleanup
 }
 
 func formatCLIPrompt(prompt contracts.Prompt) string {
