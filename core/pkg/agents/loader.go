@@ -5,34 +5,85 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
+
+// QualityConfig models the declarative quality thresholds in agent.md while preserving
+// the distinction between literal zero thresholds (e.g. warnings.allowed=0) and
+// non-code sentinel zeros (e.g. compile=optional with minimumCoverage=0 / maxCyclomatic=0).
+type QualityConfig struct {
+	Compile         string `json:"compile,omitempty"`
+	Syntax          string `json:"syntax,omitempty"`
+	Migrations      string `json:"migrations,omitempty"`
+	MinCoverage     *int   `json:"minimum_coverage,omitempty"`
+	WarningsAllowed *int   `json:"warnings_allowed,omitempty"`
+	MaxCyclomatic   *int   `json:"max_cyclomatic,omitempty"`
+}
+
+// CoverageThreshold returns (threshold, applicable). When compile is not "required"
+// and minimumCoverage is 0, it is treated as a non-applicable sentinel (false).
+func (q QualityConfig) CoverageThreshold() (int, bool) {
+	if q.MinCoverage == nil {
+		return 0, false
+	}
+	if *q.MinCoverage == 0 && !strings.EqualFold(q.Compile, "required") {
+		return 0, false
+	}
+	return *q.MinCoverage, true
+}
+
+// ComplexityThreshold returns (threshold, applicable). When compile is not "required"
+// and maxCyclomatic is 0, it is treated as a non-applicable sentinel (false).
+func (q QualityConfig) ComplexityThreshold() (int, bool) {
+	if q.MaxCyclomatic == nil {
+		return 0, false
+	}
+	if *q.MaxCyclomatic == 0 && !strings.EqualFold(q.Compile, "required") {
+		return 0, false
+	}
+	return *q.MaxCyclomatic, true
+}
+
+// WarningsThreshold returns (threshold, applicable). warnings.allowed=0 is always a literal zero limit.
+func (q QualityConfig) WarningsThreshold() (int, bool) {
+	if q.WarningsAllowed == nil {
+		return 0, false
+	}
+	return *q.WarningsAllowed, true
+}
 
 // AgentSpec represents a parsed agent definition from fenix-system/agents/<id>/
 // or a project override in <workspace>/.fenix/agents/<id>/.
 type AgentSpec struct {
-	ID              string
-	Name            string
-	Version         string
-	Role            string
-	Level           string
-	Owner           string
-	Description     string
-	Mission         string
-	Priority        string
-	Tags            []string
-	ContextRequired []string
-	OutputsRequired []string
-	Forbidden       []string
-	Allowed         []string
-	Body            string
-	Behavior        string
-	Skills          string
-	Checklist       string
-	Validators      string
-	Examples        string
-	SourceDir       string
-	SourceLayer     string // "system" or "project"
+	ID               string
+	Name             string
+	Version          string
+	Role             string
+	Level            string
+	Owner            string
+	Description      string
+	Mission          string
+	Priority         string
+	Tags             []string
+	TriggersOn       []string
+	TriggersRequires []string
+	ContextRequired  []string
+	ContextOptional  []string
+	OutputsRequired  []string
+	OutputsOptional  []string
+	Forbidden        []string
+	Allowed          []string
+	Quality          QualityConfig
+	Next             []string
+	Body             string
+	Behavior         string
+	Skills           string
+	Checklist        string
+	Validators       string
+	Examples         string
+	SourceDir        string
+	SourceLayer      string // "system" or "project"
 }
 
 // SystemPrompt composes a deterministic system prompt from the agent's mission,
@@ -137,10 +188,38 @@ func LoadLayeredAgents(systemDir, projectDir string) ([]*AgentSpec, error) {
 	return result, nil
 }
 
-// ResolveForProcessor finds the best-matching AgentSpec for a WDL processor name.
+// CanonicalAgentID maps explicit legacy/transition PascalCase aliases (e.g. BackendDeveloper,
+// CodeReviewAgent) to their canonical kebab-case agent ID without heuristic inference.
+func CanonicalAgentID(ref string) string {
+	trimmed := strings.TrimSpace(ref)
+	explicitAliases := map[string]string{
+		"BackendDeveloper":  "backend-developer",
+		"CodeReviewAgent":   "code-reviewer",
+		"DatabaseExpert":    "database-expert",
+		"FrontendDeveloper": "frontend-developer",
+		"ProductAnalyst":    "product-analyst",
+		"SolutionArchitect": "solution-architect",
+		"UIUXDesigner":      "ui-ux-designer",
+		"QAEngineer":        "qa-engineer",
+		"DevOpsEngineer":    "devops-engineer",
+	}
+	if canonical, ok := explicitAliases[trimmed]; ok {
+		return canonical
+	}
+	return trimmed
+}
+
+// ResolveForProcessor finds the best-matching AgentSpec for a WDL processor name or agent alias.
 func ResolveForProcessor(list []*AgentSpec, processorName string) *AgentSpec {
 	if len(list) == 0 || processorName == "" {
 		return nil
+	}
+	if canonical := CanonicalAgentID(processorName); canonical != "" {
+		for _, a := range list {
+			if strings.EqualFold(a.ID, canonical) {
+				return a
+			}
+		}
 	}
 	norm := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(processorName), "Processor"))
 	if norm == "" {
@@ -222,14 +301,15 @@ func LoadAllAgents(rootDir string) ([]*AgentSpec, error) {
 	return list, nil
 }
 
-// FindAgent loads all agents from rootDir and returns the one matching id.
+// FindAgent loads all agents from rootDir and returns the one matching id or explicit alias.
 func FindAgent(rootDir, id string) (*AgentSpec, error) {
 	all, err := LoadAllAgents(rootDir)
 	if err != nil {
 		return nil, err
 	}
+	target := CanonicalAgentID(id)
 	for _, a := range all {
-		if a.ID == id {
+		if a.ID == target {
 			return a, nil
 		}
 	}
@@ -337,21 +417,57 @@ func parseAgentMarkdown(content string) (*AgentSpec, error) {
 			switch {
 			case section == "tags":
 				spec.Tags = append(spec.Tags, item)
+			case section == "triggers" && subSection == "on":
+				spec.TriggersOn = append(spec.TriggersOn, item)
+			case section == "triggers" && subSection == "requires":
+				spec.TriggersRequires = append(spec.TriggersRequires, item)
 			case section == "context" && subSection == "required":
 				spec.ContextRequired = append(spec.ContextRequired, item)
+			case section == "context" && subSection == "optional":
+				spec.ContextOptional = append(spec.ContextOptional, item)
 			case section == "outputs" && subSection == "required":
 				spec.OutputsRequired = append(spec.OutputsRequired, item)
+			case section == "outputs" && subSection == "optional":
+				spec.OutputsOptional = append(spec.OutputsOptional, item)
 			case section == "constraints" && subSection == "forbidden":
 				spec.Forbidden = append(spec.Forbidden, item)
 			case section == "constraints" && subSection == "allowed":
 				spec.Allowed = append(spec.Allowed, item)
+			case section == "next":
+				spec.Next = append(spec.Next, item)
 			}
 			continue
 		}
 
 		if indent == 2 {
-			k, _ := splitYAMLKeyVal(trimmed)
+			k, v := splitYAMLKeyVal(trimmed)
 			subSection = k
+			if section == "quality" && v != "" {
+				switch k {
+				case "compile":
+					spec.Quality.Compile = v
+				case "syntax":
+					spec.Quality.Syntax = v
+				case "migrations":
+					spec.Quality.Migrations = v
+				}
+			}
+			continue
+		}
+
+		if indent >= 4 && section == "quality" {
+			k, v := splitYAMLKeyVal(trimmed)
+			if n, err := strconv.Atoi(v); err == nil {
+				val := n
+				switch {
+				case subSection == "tests" && k == "minimumCoverage":
+					spec.Quality.MinCoverage = &val
+				case subSection == "warnings" && k == "allowed":
+					spec.Quality.WarningsAllowed = &val
+				case subSection == "complexity" && k == "maxCyclomatic":
+					spec.Quality.MaxCyclomatic = &val
+				}
+			}
 		}
 	}
 	flushFolded()
@@ -374,9 +490,9 @@ func countLeadingSpaces(s string) int {
 func splitYAMLKeyVal(line string) (string, string) {
 	idx := strings.Index(line, ":")
 	if idx < 0 {
-		return strings.TrimSpace(line), ""
+		return strings.Trim(strings.TrimSpace(line), `"'`), ""
 	}
-	k := strings.TrimSpace(line[:idx])
+	k := strings.Trim(strings.TrimSpace(line[:idx]), `"'`)
 	v := strings.TrimSpace(line[idx+1:])
 	v = strings.Trim(v, `"'`)
 	return k, v

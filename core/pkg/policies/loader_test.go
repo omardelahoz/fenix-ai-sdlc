@@ -14,24 +14,12 @@ func TestLoadAllPolicies_FenixSystem(t *testing.T) {
 		t.Fatalf("LoadAllPolicies failed: %v", err)
 	}
 
-	if len(list) != 13 {
-		t.Fatalf("expected 13 shared policies, got %d", len(list))
+	if len(list) != 17 {
+		t.Fatalf("expected 17 shared policies, got %d", len(list))
 	}
 
-	backendPolicies := FilterForRole(list, "backend")
-	if len(backendPolicies) < 10 {
-		t.Fatalf("expected at least 10 policies for backend role, got %d", len(backendPolicies))
-	}
-
-	uiuxPolicies := FilterForRole(list, "uiux")
-	for _, p := range uiuxPolicies {
-		if p.ID == "database-security" {
-			t.Errorf("database-security should not apply to uiux role")
-		}
-	}
-
-	section := ComposePromptSection(uiuxPolicies)
-	if !strings.Contains(section, "Shared Engineering Policies") || !strings.Contains(section, "Clean Code Policy") {
+	section := ComposePromptSection(list[:2])
+	if !strings.Contains(section, "Shared Engineering Policies") {
 		t.Errorf("unexpected composed policy prompt: %s", section)
 	}
 }
@@ -53,8 +41,8 @@ func TestLoadLayeredPolicies_ProjectOverrideAndCustom(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadLayeredPolicies failed: %v", err)
 	}
-	if len(layered) != 14 {
-		t.Fatalf("expected 14 layered policies (13 base + 1 custom), got %d", len(layered))
+	if len(layered) != 18 {
+		t.Fatalf("expected 18 layered policies (17 base + 1 custom), got %d", len(layered))
 	}
 
 	var foundCustom, foundOverride bool

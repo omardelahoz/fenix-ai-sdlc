@@ -21,6 +21,7 @@ import (
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/kernel"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/lsp"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/parser"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/policies"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/runtime"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/ui"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/wizard"
@@ -55,6 +56,8 @@ func main() {
 		handleApprove(os.Args[2:])
 	case "agents":
 		handleAgents(os.Args[2:])
+	case "policy":
+		handlePolicy(os.Args[2:])
 	case "workspace":
 		handleWorkspace(os.Args[2:])
 	case "emit":
@@ -91,6 +94,7 @@ func printUsage() {
 	fmt.Println("  generate <file.fdl> Emit real source code files (preview by default; --apply to write)")
 	fmt.Println("  approve [options]   Approve a suspended WDL gate and resume execution (alias: resume)")
 	fmt.Println("  agents [dir]        List available agent profiles (default: fenix-system/agents)")
+	fmt.Println("  policy verify [dir] Verify policy-manifest.json, SHA-256 hashes, controls, and bindings")
 	fmt.Println("  workspace [dir]     Inspect a workspace (files, version token, symbols, WDL triggers)")
 	fmt.Println("  emit <EventName>    Publish an event on the EventBus to trigger matching WDL pipelines")
 	fmt.Println("  providers [use ...] Detect subscription CLIs/local/API providers or set default provider")
@@ -988,6 +992,35 @@ func handleUI(args []string) {
 func printDashboardHint() {
 	fmt.Println("\n💡 Visualiza el flujo, agentes y artefactos en vivo:")
 	fmt.Println("   fenix ui  →  http://localhost:4321")
+}
+
+func handlePolicy(args []string) {
+	sub := "verify"
+	dir := "fenix-system"
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		sub = args[0]
+		if len(args) > 1 {
+			dir = args[1]
+		}
+	}
+	if sub != "verify" {
+		fmt.Printf("Unknown policy subcommand %q. Usage: fenix policy verify [dir]\n", sub)
+		os.Exit(1)
+	}
+
+	report, err := policies.ValidateBundle(dir)
+	if err != nil {
+		fmt.Printf("❌ Policy bundle verification FAILED: %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Printf("✅ Policy Bundle Verified (Go native — v%s)\n", report.BundleVersion)
+	fmt.Printf("   Manifest SHA-256: %s\n", report.ManifestSHA256)
+	fmt.Printf("   Policies: %d | Unique Controls: %d | Bound Agents: %d\n",
+		report.PolicyCount, report.ControlCount, report.AgentCount)
+	for id, count := range report.AgentPolicyCount {
+		fmt.Printf("   - %-20s %d required policies\n", id+":", count)
+	}
 }
 
 func extractPositionalArg(args []string) (string, []string) {

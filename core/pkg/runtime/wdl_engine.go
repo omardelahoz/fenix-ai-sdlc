@@ -18,6 +18,7 @@ import (
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/kernel"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/parser"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/policies"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/validators"
 )
 
 // GateDecision represents the human (or automated) decision at a WDL Gate (SPEC-104).
@@ -46,16 +47,20 @@ func SuspendOnGateHandler(ctx context.Context, stageName string, gate *grammar.G
 
 // ProcessorExecutionRecord captures the outcome of a single processor execution inside a stage.
 type ProcessorExecutionRecord struct {
-	ProcessorName   string        `json:"processor_name"`
-	AgentID         string        `json:"agent_id,omitempty"`
-	AppliedPolicies []string      `json:"applied_policies,omitempty"`
-	Status          string        `json:"status"`
-	Attempts        int           `json:"attempts"`
-	ArtifactID      string        `json:"artifact_id,omitempty"`
-	DeliverableFile string        `json:"deliverable_file,omitempty"`
-	PackageID       string        `json:"package_id,omitempty"`
-	Duration        time.Duration `json:"duration"`
-	Error           string        `json:"error,omitempty"`
+	ProcessorName     string                          `json:"processor_name"`
+	AgentID           string                          `json:"agent_id,omitempty"`
+	AgentVersion      string                          `json:"agent_version,omitempty"`
+	PolicyManifestSHA string                          `json:"policy_manifest_sha256,omitempty"`
+	AppliedPolicies   []string                        `json:"applied_policies,omitempty"`
+	PolicyTokensEst   int                             `json:"policy_tokens_est,omitempty"`
+	Validations       []validators.ValidationEvidence `json:"validations,omitempty"`
+	Status            string                          `json:"status"`
+	Attempts          int                             `json:"attempts"`
+	ArtifactID        string                          `json:"artifact_id,omitempty"`
+	DeliverableFile   string                          `json:"deliverable_file,omitempty"`
+	PackageID         string                          `json:"package_id,omitempty"`
+	Duration          time.Duration                   `json:"duration"`
+	Error             string                          `json:"error,omitempty"`
 }
 
 // StageExecutionRecord captures the outcome of executing a WDL stage.
@@ -100,13 +105,15 @@ type StageEventSink func(eventType string, payload map[string]any)
 
 // WDLEngine orchestrates WDL Workflows, Pipelines (DAG), and Stages (Fan-Out / Gates) per SPEC-103.
 type WDLEngine struct {
-	kernel      *kernel.FenixKernel
-	registry    *ProcessorRegistry
-	gateHandler GateHandler
-	outDir      string
-	eventSink   StageEventSink
-	agents      []*agents.AgentSpec
-	policies    []*policies.PolicySpec
+	kernel         *kernel.FenixKernel
+	registry       *ProcessorRegistry
+	gateHandler    GateHandler
+	outDir         string
+	eventSink      StageEventSink
+	agents         []*agents.AgentSpec
+	policies       []*policies.PolicySpec
+	policyResolver *policies.PolicyResolver
+	validators     []validators.ValidatorRunner
 }
 
 // NewWDLEngine creates a new WDL Pipeline Engine.
@@ -118,6 +125,7 @@ func NewWDLEngine(k *kernel.FenixKernel, registry *ProcessorRegistry, gateHandle
 		kernel:      k,
 		registry:    registry,
 		gateHandler: gateHandler,
+		validators:  validators.DefaultStageValidators(),
 	}
 }
 
@@ -144,6 +152,18 @@ func (e *WDLEngine) WithAgents(list []*agents.AgentSpec) *WDLEngine {
 // only the policies applicable to its agent role.
 func (e *WDLEngine) WithPolicies(list []*policies.PolicySpec) *WDLEngine {
 	e.policies = list
+	return e
+}
+
+// WithPolicyResolver attaches a SHA-256 verified PolicyResolver backed by policy-manifest.json.
+func (e *WDLEngine) WithPolicyResolver(resolver *policies.PolicyResolver) *WDLEngine {
+	e.policyResolver = resolver
+	return e
+}
+
+// WithValidators overrides the executable validators run after each processor completes.
+func (e *WDLEngine) WithValidators(runners ...validators.ValidatorRunner) *WDLEngine {
+	e.validators = runners
 	return e
 }
 
@@ -378,14 +398,53 @@ func (e *WDLEngine) executeSingleProcessor(ctx context.Context, procNode *gramma
 	}
 
 	start := time.Now()
-	var agentRole string
+	var agentRole, agentVersion, manifestSHA string
+	var policyTokens int
+	var compileRequired bool
+	var appliedPolicyIDs []string
+
 	if agentSpec := agents.ResolveForProcessor(e.agents, procNode.Name); agentSpec != nil {
 		input.AgentID = agentSpec.ID
 		input.AgentPrompt = agentSpec.SystemPrompt()
 		agentRole = agentSpec.Role
+		agentVersion = agentSpec.Version
+		compileRequired = strings.EqualFold(agentSpec.Quality.Compile, "required")
 	}
-	var appliedPolicyIDs []string
-	if len(e.policies) > 0 {
+
+	// Governed policy resolution: prefer SHA-256 verified PolicyResolver when the agent has a binding.
+	// Any missing/tampered required policy blocks governed execution before invoking the LLM.
+	if input.AgentID != "" && e.policyResolver != nil && e.policyResolver.HasBinding(input.AgentID) {
+		res, resErr := e.policyResolver.ResolveForAgent(input.AgentID)
+		if resErr != nil {
+			rec := ProcessorExecutionRecord{
+				ProcessorName: procNode.Name,
+				AgentID:       input.AgentID,
+				AgentVersion:  agentVersion,
+				Status:        "Failed",
+				Error:         fmt.Sprintf("policy resolution blocked execution: %v", resErr),
+				Duration:      time.Since(start),
+			}
+			e.emitEvent("processor.failed", map[string]any{
+				"processor": procNode.Name,
+				"agent":     input.AgentID,
+				"error":     rec.Error,
+			})
+			return rec, resErr
+		}
+		manifestSHA = res.ManifestSHA256
+		policyTokens = res.EstimatedTokens
+		for _, p := range res.Policies {
+			appliedPolicyIDs = append(appliedPolicyIDs, fmt.Sprintf("%s@%s", p.ID, p.Version))
+		}
+		if res.PromptSection != "" {
+			if input.AgentPrompt != "" {
+				input.AgentPrompt += "\n\n" + res.PromptSection
+			} else {
+				input.AgentPrompt = res.PromptSection
+			}
+		}
+	} else if len(e.policies) > 0 {
+		// Backward-compatible fallback for unbound/custom project agents.
 		applicable := policies.FilterForRole(e.policies, agentRole)
 		if policySection := policies.ComposePromptSection(applicable); policySection != "" {
 			if input.AgentPrompt != "" {
@@ -393,6 +452,7 @@ func (e *WDLEngine) executeSingleProcessor(ctx context.Context, procNode *gramma
 			} else {
 				input.AgentPrompt = policySection
 			}
+			policyTokens = len(policySection) / 4
 			for _, pol := range applicable {
 				appliedPolicyIDs = append(appliedPolicyIDs, pol.ID)
 			}
@@ -422,11 +482,14 @@ func (e *WDLEngine) executeSingleProcessor(ctx context.Context, procNode *gramma
 	}
 
 	rec := ProcessorExecutionRecord{
-		ProcessorName:   procNode.Name,
-		AgentID:         input.AgentID,
-		AppliedPolicies: appliedPolicyIDs,
-		Attempts:        attempts,
-		Duration:        time.Since(start),
+		ProcessorName:     procNode.Name,
+		AgentID:           input.AgentID,
+		AgentVersion:      agentVersion,
+		PolicyManifestSHA: manifestSHA,
+		AppliedPolicies:   appliedPolicyIDs,
+		PolicyTokensEst:   policyTokens,
+		Attempts:          attempts,
+		Duration:          time.Since(start),
 	}
 
 	if lastErr != nil {
@@ -440,6 +503,7 @@ func (e *WDLEngine) executeSingleProcessor(ctx context.Context, procNode *gramma
 	}
 
 	rec.Status = "Completed"
+	var deliverableFullPath string
 	if lastOut != nil {
 		if lastOut.Artifact != nil {
 			rec.ArtifactID = lastOut.Artifact.ID
@@ -451,7 +515,8 @@ func (e *WDLEngine) executeSingleProcessor(ctx context.Context, procNode *gramma
 		if strings.TrimSpace(lastOut.Markdown) != "" && e.outDir != "" {
 			_ = os.MkdirAll(e.outDir, 0o755)
 			mdFilename := fmt.Sprintf("stage-%s.md", strings.ToLower(procNode.Name))
-			if wErr := os.WriteFile(filepath.Join(e.outDir, mdFilename), []byte(lastOut.Markdown), 0o644); wErr == nil {
+			deliverableFullPath = filepath.Join(e.outDir, mdFilename)
+			if wErr := os.WriteFile(deliverableFullPath, []byte(lastOut.Markdown), 0o644); wErr == nil {
 				rec.DeliverableFile = mdFilename
 			}
 		}
@@ -459,6 +524,33 @@ func (e *WDLEngine) executeSingleProcessor(ctx context.Context, procNode *gramma
 			rec.PackageID = lastOut.Handle.PackageID
 		}
 	}
+
+	// Execute real, tool-backed validators and enforce quality gate readiness (never trust LLM prose).
+	if len(e.validators) > 0 {
+		vctx := validators.ValidationContext{
+			StageName:         procNode.Name,
+			AgentID:           input.AgentID,
+			DeliverablePath:   deliverableFullPath,
+			CompileRequired:   compileRequired,
+			PolicyManifestSHA: manifestSHA,
+			ResolvedPolicies:  len(appliedPolicyIDs),
+		}
+		evidences := make([]validators.ValidationEvidence, 0, len(e.validators))
+		for _, runner := range e.validators {
+			evidences = append(evidences, runner.Run(ctx, vctx))
+		}
+		rec.Validations = evidences
+		if gateErr := validators.EvaluateGateReadiness(evidences); gateErr != nil {
+			rec.Status = "Failed"
+			rec.Error = gateErr.Error()
+			e.emitEvent("processor.failed", map[string]any{
+				"processor": procNode.Name,
+				"error":     gateErr.Error(),
+			})
+			return rec, gateErr
+		}
+	}
+
 	e.emitEvent("processor.completed", map[string]any{
 		"processor":   procNode.Name,
 		"artifact_id": rec.ArtifactID,
@@ -685,7 +777,13 @@ func RunWDL(ctx context.Context, opts WDLRunOptions) (*WorkflowRunReport, error)
 	reg := NewProcessorRegistry(k, opts.Provider)
 	agentList, _ := agents.LoadLayeredAgents(filepath.Join("fenix-system", "agents"), filepath.Join(filepath.Dir(opts.WDLPath), ".fenix", "agents"))
 	policyList, _ := policies.LoadLayeredPolicies(filepath.Join("fenix-system", "policies"), filepath.Join(filepath.Dir(opts.WDLPath), ".fenix", "policies"))
-	engine := NewWDLEngine(k, reg, opts.GateHandler).WithOutputDir(outDir).WithEventSink(opts.EventSink).WithAgents(agentList).WithPolicies(policyList)
+	policyResolver, _, _ := policies.NewPolicyResolver("fenix-system")
+	engine := NewWDLEngine(k, reg, opts.GateHandler).
+		WithOutputDir(outDir).
+		WithEventSink(opts.EventSink).
+		WithAgents(agentList).
+		WithPolicies(policyList).
+		WithPolicyResolver(policyResolver)
 
 	report, runErr := engine.ExecutePipeline(ctx, wdlDoc.WorkflowName, pipeline, procInput)
 	if report != nil {
@@ -850,7 +948,13 @@ func ResumeWDL(ctx context.Context, opts ResumeOptions) (*WorkflowRunReport, err
 	reg := NewProcessorRegistry(k, opts.Provider)
 	agentList, _ := agents.LoadLayeredAgents(filepath.Join("fenix-system", "agents"), filepath.Join(filepath.Dir(prior.WDLPath), ".fenix", "agents"))
 	policyList, _ := policies.LoadLayeredPolicies(filepath.Join("fenix-system", "policies"), filepath.Join(filepath.Dir(prior.WDLPath), ".fenix", "policies"))
-	engine := NewWDLEngine(k, reg, gateHandler).WithOutputDir(outDir).WithEventSink(opts.EventSink).WithAgents(agentList).WithPolicies(policyList)
+	policyResolver, _, _ := policies.NewPolicyResolver("fenix-system")
+	engine := NewWDLEngine(k, reg, gateHandler).
+		WithOutputDir(outDir).
+		WithEventSink(opts.EventSink).
+		WithAgents(agentList).
+		WithPolicies(policyList).
+		WithPolicyResolver(policyResolver)
 
 	report, runErr := engine.executePipelineWithState(ctx, wdlDoc.WorkflowName, pipeline, procInput, &prior)
 	if report != nil {

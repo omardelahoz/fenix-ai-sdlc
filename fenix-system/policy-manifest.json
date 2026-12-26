@@ -1,0 +1,667 @@
+{
+  "schemaVersion": 1,
+  "bundleVersion": "1.3.0",
+  "integrity": {
+    "algorithm": "SHA-256",
+    "canonicalization": "UTF-8; normalize CRLF to LF; preserve remaining content"
+  },
+  "policies": [
+    {
+      "id": "api-security",
+      "version": "1.0.0",
+      "path": "policies/api-security.md",
+      "sha256": "033e2f64fc41710a6f0858a583279fc5d9eb306d129c5c0fc22837d41bda68fc"
+    },
+    {
+      "id": "application-security",
+      "version": "1.0.0",
+      "path": "policies/application-security.md",
+      "sha256": "d60c2a5927ce7243d4a4be4929d97e7487a078640fa398559bee4e3ca061ab7f"
+    },
+    {
+      "id": "architecture-governance",
+      "version": "1.0.0",
+      "path": "policies/architecture-governance.md",
+      "sha256": "5dcf78c53a9004604cc7f23ea37e915402d97ef52389fad95c9e5432d864da04"
+    },
+    {
+      "id": "clean-code",
+      "version": "1.0.0",
+      "path": "policies/clean-code.md",
+      "sha256": "f06562dda7d590f8d403b753deee392e1bf817bf1de4f2d510e4de84cf44a25a"
+    },
+    {
+      "id": "database-security",
+      "version": "1.0.0",
+      "path": "policies/database-security.md",
+      "sha256": "b85abf8b8a69e2fefb80fd585ccd56a46899faa68e9cb7a30db4adc15bd18873"
+    },
+    {
+      "id": "dependency-management",
+      "version": "1.0.0",
+      "path": "policies/dependency-management.md",
+      "sha256": "1849f85d00b8c8e25193a3cd8cd2036533b63b1af9dcbe1ad941c4750aa0bea6"
+    },
+    {
+      "id": "engineering-standards",
+      "version": "1.0.0",
+      "path": "policies/engineering-standards.md",
+      "sha256": "1cf17a62717d85bc1485a1f8dd0f2a643e6e7e5df8324983f68358707091f00b"
+    },
+    {
+      "id": "error-handling",
+      "version": "1.0.0",
+      "path": "policies/error-handling.md",
+      "sha256": "3ab3c7cb84adf4785d24c8975715d6e9d941886b61eea448ee71eebddbc02d94"
+    },
+    {
+      "id": "git-standards",
+      "version": "1.0.0",
+      "path": "policies/git-standards.md",
+      "sha256": "e615c1fe1e7b0739755e820f7ce9f559c2455cec48fb10e310eda2bf7ebf17e5"
+    },
+    {
+      "id": "observability",
+      "version": "1.0.0",
+      "path": "policies/observability.md",
+      "sha256": "103541f01f9376fe25942d62e768402d19f07a541684daced53d51b969a6ee6a"
+    },
+    {
+      "id": "performance",
+      "version": "1.0.0",
+      "path": "policies/performance.md",
+      "sha256": "be6f9b903d8e4fdd4681e351a6a496a0ee58a615acb83b745c0906f0b9a4ec79"
+    },
+    {
+      "id": "quality-gates",
+      "version": "1.0.0",
+      "path": "policies/quality-gates.md",
+      "sha256": "adf74d4d279c4fe7ce4d437a17395ff7f41184047f8e670d0b6aec47767f4438"
+    },
+    {
+      "id": "release-governance",
+      "version": "1.0.0",
+      "path": "policies/release-governance.md",
+      "sha256": "099ac695f0344c60896aa93b2ab730379ec6bec6c9717922709b1e8b76720f67"
+    },
+    {
+      "id": "requirements-management",
+      "version": "1.0.0",
+      "path": "policies/requirements-management.md",
+      "sha256": "b7fbc5f5739783b49abfb5dc1d2f24d920d1e33753b11c7193f7eabe4ba040cf"
+    },
+    {
+      "id": "solid-principles",
+      "version": "1.0.0",
+      "path": "policies/solid-principles.md",
+      "sha256": "642bfd2e962ac448ac4448e4241acbf00d59c22c04f6a78ac2f7b5fa52f14d03"
+    },
+    {
+      "id": "testing-standards",
+      "version": "1.0.0",
+      "path": "policies/testing-standards.md",
+      "sha256": "1d48baabd92549fd518a847729484052d73c02963afb046eaa401decb2dc9223"
+    },
+    {
+      "id": "ux-accessibility",
+      "version": "1.0.0",
+      "path": "policies/ux-accessibility.md",
+      "sha256": "8b4830a6b20f0d532cdbe56256ca3e20a766475534da910e7d98294bb35a7e9d"
+    }
+  ],
+  "bindings": {
+    "backend-developer": {
+      "agentVersion": "1.2.0",
+      "requiredPolicies": [
+        {
+          "id": "api-security",
+          "version": "1.0.0"
+        },
+        {
+          "id": "application-security",
+          "version": "1.0.0"
+        },
+        {
+          "id": "clean-code",
+          "version": "1.0.0"
+        },
+        {
+          "id": "database-security",
+          "version": "1.0.0"
+        },
+        {
+          "id": "dependency-management",
+          "version": "1.0.0"
+        },
+        {
+          "id": "engineering-standards",
+          "version": "1.0.0"
+        },
+        {
+          "id": "error-handling",
+          "version": "1.0.0"
+        },
+        {
+          "id": "git-standards",
+          "version": "1.0.0"
+        },
+        {
+          "id": "observability",
+          "version": "1.0.0"
+        },
+        {
+          "id": "performance",
+          "version": "1.0.0"
+        },
+        {
+          "id": "quality-gates",
+          "version": "1.0.0"
+        },
+        {
+          "id": "solid-principles",
+          "version": "1.0.0"
+        },
+        {
+          "id": "testing-standards",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    "product-analyst": {
+      "agentVersion": "1.2.0",
+      "requiredPolicies": [
+        {
+          "id": "requirements-management",
+          "version": "1.0.0"
+        },
+        {
+          "id": "engineering-standards",
+          "version": "1.0.0"
+        },
+        {
+          "id": "application-security",
+          "version": "1.0.0"
+        },
+        {
+          "id": "api-security",
+          "version": "1.0.0"
+        },
+        {
+          "id": "database-security",
+          "version": "1.0.0"
+        },
+        {
+          "id": "quality-gates",
+          "version": "1.0.0"
+        },
+        {
+          "id": "testing-standards",
+          "version": "1.0.0"
+        },
+        {
+          "id": "ux-accessibility",
+          "version": "1.0.0"
+        },
+        {
+          "id": "performance",
+          "version": "1.0.0"
+        },
+        {
+          "id": "observability",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    "ui-ux-designer": {
+      "agentVersion": "1.2.0",
+      "requiredPolicies": [
+        {
+          "id": "requirements-management",
+          "version": "1.0.0"
+        },
+        {
+          "id": "ux-accessibility",
+          "version": "1.0.0"
+        },
+        {
+          "id": "engineering-standards",
+          "version": "1.0.0"
+        },
+        {
+          "id": "clean-code",
+          "version": "1.0.0"
+        },
+        {
+          "id": "solid-principles",
+          "version": "1.0.0"
+        },
+        {
+          "id": "application-security",
+          "version": "1.0.0"
+        },
+        {
+          "id": "api-security",
+          "version": "1.0.0"
+        },
+        {
+          "id": "testing-standards",
+          "version": "1.0.0"
+        },
+        {
+          "id": "quality-gates",
+          "version": "1.0.0"
+        },
+        {
+          "id": "error-handling",
+          "version": "1.0.0"
+        },
+        {
+          "id": "performance",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    "solution-architect": {
+      "agentVersion": "1.2.0",
+      "requiredPolicies": [
+        {
+          "id": "requirements-management",
+          "version": "1.0.0"
+        },
+        {
+          "id": "architecture-governance",
+          "version": "1.0.0"
+        },
+        {
+          "id": "engineering-standards",
+          "version": "1.0.0"
+        },
+        {
+          "id": "clean-code",
+          "version": "1.0.0"
+        },
+        {
+          "id": "solid-principles",
+          "version": "1.0.0"
+        },
+        {
+          "id": "application-security",
+          "version": "1.0.0"
+        },
+        {
+          "id": "api-security",
+          "version": "1.0.0"
+        },
+        {
+          "id": "database-security",
+          "version": "1.0.0"
+        },
+        {
+          "id": "testing-standards",
+          "version": "1.0.0"
+        },
+        {
+          "id": "quality-gates",
+          "version": "1.0.0"
+        },
+        {
+          "id": "error-handling",
+          "version": "1.0.0"
+        },
+        {
+          "id": "observability",
+          "version": "1.0.0"
+        },
+        {
+          "id": "performance",
+          "version": "1.0.0"
+        },
+        {
+          "id": "dependency-management",
+          "version": "1.0.0"
+        },
+        {
+          "id": "release-governance",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    "database-expert": {
+      "agentVersion": "1.2.0",
+      "requiredPolicies": [
+        {
+          "id": "requirements-management",
+          "version": "1.0.0"
+        },
+        {
+          "id": "architecture-governance",
+          "version": "1.0.0"
+        },
+        {
+          "id": "engineering-standards",
+          "version": "1.0.0"
+        },
+        {
+          "id": "clean-code",
+          "version": "1.0.0"
+        },
+        {
+          "id": "application-security",
+          "version": "1.0.0"
+        },
+        {
+          "id": "database-security",
+          "version": "1.0.0"
+        },
+        {
+          "id": "api-security",
+          "version": "1.0.0"
+        },
+        {
+          "id": "testing-standards",
+          "version": "1.0.0"
+        },
+        {
+          "id": "quality-gates",
+          "version": "1.0.0"
+        },
+        {
+          "id": "error-handling",
+          "version": "1.0.0"
+        },
+        {
+          "id": "performance",
+          "version": "1.0.0"
+        },
+        {
+          "id": "observability",
+          "version": "1.0.0"
+        },
+        {
+          "id": "dependency-management",
+          "version": "1.0.0"
+        },
+        {
+          "id": "git-standards",
+          "version": "1.0.0"
+        },
+        {
+          "id": "release-governance",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    "frontend-developer": {
+      "agentVersion": "1.2.0",
+      "requiredPolicies": [
+        {
+          "id": "clean-code",
+          "version": "1.0.0"
+        },
+        {
+          "id": "solid-principles",
+          "version": "1.0.0"
+        },
+        {
+          "id": "engineering-standards",
+          "version": "1.0.0"
+        },
+        {
+          "id": "requirements-management",
+          "version": "1.0.0"
+        },
+        {
+          "id": "ux-accessibility",
+          "version": "1.0.0"
+        },
+        {
+          "id": "application-security",
+          "version": "1.0.0"
+        },
+        {
+          "id": "api-security",
+          "version": "1.0.0"
+        },
+        {
+          "id": "testing-standards",
+          "version": "1.0.0"
+        },
+        {
+          "id": "quality-gates",
+          "version": "1.0.0"
+        },
+        {
+          "id": "error-handling",
+          "version": "1.0.0"
+        },
+        {
+          "id": "observability",
+          "version": "1.0.0"
+        },
+        {
+          "id": "performance",
+          "version": "1.0.0"
+        },
+        {
+          "id": "dependency-management",
+          "version": "1.0.0"
+        },
+        {
+          "id": "git-standards",
+          "version": "1.0.0"
+        },
+        {
+          "id": "architecture-governance",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    "qa-engineer": {
+      "agentVersion": "1.2.0",
+      "requiredPolicies": [
+        {
+          "id": "requirements-management",
+          "version": "1.0.0"
+        },
+        {
+          "id": "ux-accessibility",
+          "version": "1.0.0"
+        },
+        {
+          "id": "architecture-governance",
+          "version": "1.0.0"
+        },
+        {
+          "id": "clean-code",
+          "version": "1.0.0"
+        },
+        {
+          "id": "solid-principles",
+          "version": "1.0.0"
+        },
+        {
+          "id": "engineering-standards",
+          "version": "1.0.0"
+        },
+        {
+          "id": "application-security",
+          "version": "1.0.0"
+        },
+        {
+          "id": "api-security",
+          "version": "1.0.0"
+        },
+        {
+          "id": "database-security",
+          "version": "1.0.0"
+        },
+        {
+          "id": "testing-standards",
+          "version": "1.0.0"
+        },
+        {
+          "id": "quality-gates",
+          "version": "1.0.0"
+        },
+        {
+          "id": "error-handling",
+          "version": "1.0.0"
+        },
+        {
+          "id": "observability",
+          "version": "1.0.0"
+        },
+        {
+          "id": "performance",
+          "version": "1.0.0"
+        },
+        {
+          "id": "dependency-management",
+          "version": "1.0.0"
+        },
+        {
+          "id": "git-standards",
+          "version": "1.0.0"
+        },
+        {
+          "id": "release-governance",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    "code-reviewer": {
+      "agentVersion": "1.2.0",
+      "requiredPolicies": [
+        {
+          "id": "requirements-management",
+          "version": "1.0.0"
+        },
+        {
+          "id": "ux-accessibility",
+          "version": "1.0.0"
+        },
+        {
+          "id": "architecture-governance",
+          "version": "1.0.0"
+        },
+        {
+          "id": "clean-code",
+          "version": "1.0.0"
+        },
+        {
+          "id": "solid-principles",
+          "version": "1.0.0"
+        },
+        {
+          "id": "engineering-standards",
+          "version": "1.0.0"
+        },
+        {
+          "id": "application-security",
+          "version": "1.0.0"
+        },
+        {
+          "id": "api-security",
+          "version": "1.0.0"
+        },
+        {
+          "id": "database-security",
+          "version": "1.0.0"
+        },
+        {
+          "id": "testing-standards",
+          "version": "1.0.0"
+        },
+        {
+          "id": "quality-gates",
+          "version": "1.0.0"
+        },
+        {
+          "id": "error-handling",
+          "version": "1.0.0"
+        },
+        {
+          "id": "observability",
+          "version": "1.0.0"
+        },
+        {
+          "id": "performance",
+          "version": "1.0.0"
+        },
+        {
+          "id": "dependency-management",
+          "version": "1.0.0"
+        },
+        {
+          "id": "git-standards",
+          "version": "1.0.0"
+        },
+        {
+          "id": "release-governance",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    "devops-engineer": {
+      "agentVersion": "1.2.0",
+      "requiredPolicies": [
+        {
+          "id": "release-governance",
+          "version": "1.0.0"
+        },
+        {
+          "id": "architecture-governance",
+          "version": "1.0.0"
+        },
+        {
+          "id": "engineering-standards",
+          "version": "1.0.0"
+        },
+        {
+          "id": "clean-code",
+          "version": "1.0.0"
+        },
+        {
+          "id": "application-security",
+          "version": "1.0.0"
+        },
+        {
+          "id": "api-security",
+          "version": "1.0.0"
+        },
+        {
+          "id": "database-security",
+          "version": "1.0.0"
+        },
+        {
+          "id": "testing-standards",
+          "version": "1.0.0"
+        },
+        {
+          "id": "quality-gates",
+          "version": "1.0.0"
+        },
+        {
+          "id": "error-handling",
+          "version": "1.0.0"
+        },
+        {
+          "id": "observability",
+          "version": "1.0.0"
+        },
+        {
+          "id": "performance",
+          "version": "1.0.0"
+        },
+        {
+          "id": "dependency-management",
+          "version": "1.0.0"
+        },
+        {
+          "id": "git-standards",
+          "version": "1.0.0"
+        }
+      ]
+    }
+  }
+}

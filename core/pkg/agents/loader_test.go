@@ -48,13 +48,56 @@ func TestLoadAllAgents_FenixSystem(t *testing.T) {
 		t.Errorf("expected ui-ux-designer SystemPrompt to include XAML guidance")
 	}
 
-	backend, err := FindAgent(agentsDir, "backend-developer")
+	backend, err := FindAgent(agentsDir, "BackendDeveloper")
 	if err != nil {
-		t.Fatalf("FindAgent(backend-developer) failed: %v", err)
+		t.Fatalf("FindAgent(BackendDeveloper alias) failed: %v", err)
 	}
-	if backend.Name != "Backend Developer" || backend.Version != "1.0.0" || backend.Role != "backend" {
-		t.Errorf("unexpected backend-developer metadata: %+v", backend)
+	if backend.ID != "backend-developer" || backend.Name != "Backend Developer" || backend.Version != "1.2.0" || backend.Role != "backend" {
+		t.Errorf("unexpected backend-developer metadata: id=%q name=%q version=%q role=%q", backend.ID, backend.Name, backend.Version, backend.Role)
 	}
+	if len(backend.TriggersOn) == 0 || len(backend.Next) == 0 || backend.Next[0] != "CodeReviewAgent" {
+		t.Errorf("expected triggers.on and next=[CodeReviewAgent], got triggers=%v next=%v", backend.TriggersOn, backend.Next)
+	}
+	if cov, ok := backend.Quality.CoverageThreshold(); !ok || cov != 90 {
+		t.Errorf("expected backend coverage threshold 90, got %d (applicable=%v)", cov, ok)
+	}
+	if warn, ok := backend.Quality.WarningsThreshold(); !ok || warn != 0 {
+		t.Errorf("expected backend literal warnings threshold 0, got %d (applicable=%v)", warn, ok)
+	}
+
+	// Verify CodeReviewAgent alias resolves to code-reviewer
+	reviewer := ResolveForProcessor(list, "CodeReviewAgent")
+	if reviewer == nil || reviewer.ID != "code-reviewer" {
+		t.Fatalf("expected CodeReviewAgent to resolve to code-reviewer, got %+v", reviewer)
+	}
+
+	// Verify zero-sentinel semantics on non-code agent (product-analyst: compile=optional, coverage=0, complexity=0)
+	analyst, err := FindAgent(agentsDir, "product-analyst")
+	if err != nil {
+		t.Fatalf("FindAgent(product-analyst) failed: %v", err)
+	}
+	if _, ok := analyst.Quality.CoverageThreshold(); ok {
+		t.Errorf("expected product-analyst coverage=0 with compile=optional to be non-applicable (N/A)")
+	}
+	if _, ok := analyst.Quality.ComplexityThreshold(); ok {
+		t.Errorf("expected product-analyst maxCyclomatic=0 with compile=optional to be non-applicable (N/A)")
+	}
+	if warn, ok := analyst.Quality.WarningsThreshold(); !ok || warn != 0 {
+		t.Errorf("expected product-analyst warnings.allowed=0 to remain literal 0, got %d (%v)", warn, ok)
+	}
+
+	// Verify database-expert YAML fix (warnings.allowed=0, syntax=required, migrations=safe_only)
+	db, err := FindAgent(agentsDir, "database-expert")
+	if err != nil {
+		t.Fatalf("FindAgent(database-expert) failed: %v", err)
+	}
+	if db.Quality.Syntax != "required" || db.Quality.Migrations != "safe_only" {
+		t.Errorf("unexpected database-expert quality: %+v", db.Quality)
+	}
+	if warn, ok := db.Quality.WarningsThreshold(); !ok || warn != 0 {
+		t.Errorf("expected database-expert warnings.allowed=0, got %d (%v)", warn, ok)
+	}
+
 	if len(backend.Forbidden) == 0 || len(backend.OutputsRequired) == 0 {
 		t.Errorf("expected forbidden constraints and required outputs, got forbidden=%v outputs=%v",
 			backend.Forbidden, backend.OutputsRequired)

@@ -1,29 +1,35 @@
-# UI/UX Designer Examples
+# UI/UX Designer — behavioral examples
 
-## Example 1: Screen Specification + Multi-Platform Transformation
+Fictional examples, not approved rules, executed evidence or runtime schemas. Adapt to actual task, platform and policies.
 
-```markdown
-# Pantalla: Centro de Aprobaciones
+## Example 1 — Mission Control approval screen
 
-## Objetivo UX
-Permitir al revisor inspeccionar una propuesta y tomar una decisión (Aprobar, Solicitar cambios o Rechazar) con contexto completo.
+**Input:** Approved flow allows a reviewer to inspect an artifact and recommend approval or request changes.
 
-## Estados
-- **Populated:** Lista de tarjetas con título, contexto, botón "Revisar" y acciones.
-- **Empty:** Mensaje "No tienes aprobaciones pendientes".
-- **Loading:** Skeleton de 2 tarjetas.
-- **Error:** Banner inline con opción de reintentar.
+**Expected behavior:** Design queue, decision context and accessible dialog; specify loading/empty/error and permission-denied states; mark mock events as prototype and bind to approved API contract.
 
-## Implementación en XAML (WPF / .NET MAUI)
-<Border Style="{StaticResource CardStyle}" Padding="16">
-  <StackPanel Spacing="10">
-    <TextBlock Text="{Binding Title}" FontWeight="Bold" FontSize="16"/>
-    <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" Opacity="0.8"/>
-    <StackPanel Orientation="Horizontal" Spacing="8">
-      <Button Content="Revisar propuesta" Command="{Binding ReviewCommand}"/>
-      <Button Content="Solicitar cambios" Command="{Binding RequestChangesCommand}"/>
-      <Button Content="Aprobar" Style="{StaticResource PrimaryButton}" Command="{Binding ApproveCommand}"/>
-    </StackPanel>
-  </StackPanel>
-</Border>
-```
+**Reject:** Do not expose processor JSON, auto-approve gates or make a prototype approval mutate production.
+
+**Evidence:** Record actual source/candidate revision, applicable policy control, output or blocker, observed validation and responsible next owner.
+
+## Example 2 — Unknown XAML target
+
+**Input:** Request says XAML but no WPF, MAUI or Avalonia is identified.
+
+**Expected behavior:** Ask target platform and existing framework version; provide safe platform-neutral flow pending answer.
+
+**Reject:** Do not mix StackPanel, MAUI Border and incompatible binding properties.
+
+**Evidence:** Record actual source/candidate revision, applicable policy control, output or blocker, observed validation and responsible next owner.
+
+## Handoff template
+
+- Task/source/candidate: [actual reference]
+- Outcome: [actual semantic outcome mapped to host]
+- Artifacts: [actual paths and status]
+- Traceability: [criterion/control -> implementation or artifact -> actual evidence -> outcome]
+- Verification: [actual commands/tools, scope, report/result; N/A rationale]
+- Blockers, risks, assumptions and decisions: [actual evidence]
+- Next owner/action: [authorized workflow]
+
+Apply the exact shared policy versions bound in [policy-manifest.json](../../policy-manifest.json). Mandatory policies must be resolved through an authorized context mechanism before governed execution; a Markdown link is not proof of loading. Evaluate only applicable controls, record actual evidence and justified N/A. Never treat required missing checks as PASS. The existing manifest contracts and agent authority prevail over fictional examples; conflicts block affected work and require an approved decision.

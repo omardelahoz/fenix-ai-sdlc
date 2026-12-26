@@ -142,6 +142,20 @@ func parsePolicyMarkdown(content, filePath string) *PolicySpec {
 	normalized := strings.ReplaceAll(content, "\r\n", "\n")
 	if !strings.HasPrefix(normalized, "---\n") {
 		spec.Body = strings.TrimSpace(normalized)
+		for _, line := range strings.Split(normalized, "\n") {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "# ") && spec.Name == baseID {
+				spec.Name = strings.TrimSpace(strings.TrimPrefix(trimmed, "# "))
+			} else if strings.HasPrefix(trimmed, "Policy ID:") {
+				if v := strings.TrimSpace(strings.TrimPrefix(trimmed, "Policy ID:")); v != "" {
+					spec.ID = v
+				}
+			} else if strings.HasPrefix(trimmed, "Version:") {
+				if v := strings.TrimSpace(strings.TrimPrefix(trimmed, "Version:")); v != "" {
+					spec.Version = v
+				}
+			}
+		}
 		return spec
 	}
 
