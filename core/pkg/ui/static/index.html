@@ -66,6 +66,19 @@
     .md-preview hr { border: none; border-top: 1px solid var(--border); margin: 14px 0; }
     .active-banner { background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.4); padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; font-size: 0.85rem; display: none; }
     .active-banner.visible { display: block; }
+    .err-box { margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: rgba(239,68,68,0.14); border: 1px solid rgba(239,68,68,0.4); color: #fca5a5; font-size: 0.74rem; word-break: break-word; }
+    .help-fab { position: fixed; right: 22px; bottom: 22px; z-index: 40; border-radius: 999px; padding: 10px 16px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); display: flex; align-items: center; gap: 6px; }
+    .tour-overlay { position: fixed; inset: 0; background: rgba(5,8,17,0.78); backdrop-filter: blur(4px); z-index: 50; display: none; align-items: center; justify-content: center; padding: 20px; }
+    .tour-overlay.visible { display: flex; }
+    .tour-modal { max-width: 560px; width: 100%; background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 24px; box-shadow: 0 20px 50px rgba(0,0,0,0.6); }
+    .tour-step-badge { display: inline-block; font-size: 0.75rem; font-weight: 700; color: var(--accent); background: rgba(249,115,22,0.14); padding: 4px 10px; border-radius: 999px; margin-bottom: 10px; }
+    .tour-modal h3 { margin: 0 0 10px; font-size: 1.2rem; color: #fff; }
+    .tour-modal p { margin: 0 0 12px; color: var(--muted); line-height: 1.6; font-size: 0.92rem; }
+    .tour-modal ul { margin: 0 0 16px; padding-left: 20px; color: var(--text); font-size: 0.88rem; line-height: 1.6; }
+    .tour-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+    .tour-dots { display: flex; gap: 6px; }
+    .tour-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--border); }
+    .tour-dot.active { background: var(--accent); width: 20px; }
   </style>
 </head>
 <body>
@@ -74,15 +87,16 @@
     <div style="display:flex;gap:8px;align-items:center">
       <span id="wsBadge" class="badge">Workspace...</span>
       <span id="sseBadge" class="badge live">● LIVE</span>
+      <button class="secondary" style="padding:5px 10px;font-size:0.78rem" onclick="openTour(0)">? Guía</button>
     </div>
   </header>
 
   <div class="toolbar">
-    <label style="font-size:0.8rem;color:var(--muted)">Provider:</label>
+    <label style="font-size:0.8rem;color:var(--muted)" title="Proveedor de IA: tu suscripción local (Antigravity/Codex), Ollama o modo sin IA (dry-run)">Motor de IA:</label>
     <select id="providerSelect"></select>
-    <label style="font-size:0.8rem;color:var(--muted)">Evento WDL:</label>
+    <label style="font-size:0.8rem;color:var(--muted)" title="Evento que dispara un flujo de trabajo definido en tus archivos .wdl">Flujo (Disparador):</label>
     <select id="eventSelect"></select>
-    <label style="font-size:0.8rem;color:var(--muted)">FDL:</label>
+    <label style="font-size:0.8rem;color:var(--muted)" title="Archivo .fdl que describe qué producto, features y requisitos construir">Producto (.fdl):</label>
     <select id="fdlSelect"></select>
     <label style="font-size:0.8rem;color:var(--muted)"><input type="checkbox" id="autoApprove" /> Auto-aprobar gates</label>
     <button onclick="emitEvent()">▶ Ejecutar Pipeline</button>
@@ -139,6 +153,24 @@
     </div>
   </main>
 
+  <button class="help-fab" onclick="openTour(0)">? Ayuda</button>
+
+  <div id="tourOverlay" class="tour-overlay" onclick="if(event.target===this) closeTour()">
+    <div class="tour-modal">
+      <div id="tourBadge" class="tour-step-badge"></div>
+      <h3 id="tourTitle"></h3>
+      <div id="tourBody"></div>
+      <div class="tour-footer">
+        <div id="tourDots" class="tour-dots"></div>
+        <div style="display:flex;gap:8px">
+          <button class="secondary" id="tourPrevBtn" onclick="stepTour(-1)">Anterior</button>
+          <button class="secondary" onclick="closeTour()">Cerrar</button>
+          <button id="tourNextBtn" onclick="stepTour(1)">Siguiente</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
     let currentStatus = null;
     let currentArtifactName = '';
@@ -185,12 +217,14 @@
         });
       }
 
-      // FDL dropdown
+      // FDL dropdown (show clean filename while keeping full path as value)
       const fdlSel = document.getElementById('fdlSelect');
       if (fdlSel.options.length === 0 && ws.fdl_files) {
         ws.fdl_files.forEach(f => {
           const opt = document.createElement('option');
-          opt.value = f; opt.textContent = f;
+          opt.value = f;
+          opt.textContent = f.split(/[/\\]/).pop();
+          opt.title = f;
           fdlSel.appendChild(opt);
         });
       }
@@ -214,11 +248,12 @@
       if (rep && rep.stages && rep.stages.length > 0) {
         dag.innerHTML = rep.stages.map(s => {
           const procs = (s.processors || []).map(p => `<span class="pill">${p.processor_name} (${p.status})</span>`).join('');
+          const errs = (s.processors || []).filter(p => p.error).map(p => `<div class="err-box">${escapeHtml(p.error)}</div>`).join('');
           const fanout = s.fanout_strategy ? `<div class="pill">fanout: ${s.fanout_strategy}</div>` : '';
           const gate = s.gate ? `<div class="pill">gate: ${s.gate.approved ? '✓ ' + s.gate.approved_by : '⏸ pending'}</div>` : '';
           return `<div class="stage ${s.status}">
             <div class="stage-title"><span>${s.stage_name}</span><span>${s.status}</span></div>
-            ${fanout}${procs}${gate}
+            ${fanout}${procs}${gate}${errs}
           </div>`;
         }).join('');
       }
@@ -399,6 +434,59 @@
       return html;
     }
 
+    // Interactive Guided Tour
+    const tourSteps = [
+      {
+        title: 'Bienvenido a Fénix Mission Control 🔥',
+        body: '<p>Aquí controlas todo el ciclo de desarrollo con IA de forma visual y determinista, sin escribir comandos largos.</p><ul><li><strong>Ver qué está corriendo</strong> y qué agente/processor trabaja en cada paso.</li><li><strong>Aprobar decisiones humanas (Gates)</strong> en 1 clic.</li><li><strong>Inspeccionar arquitectura y generar código real</strong> desde tu especificación.</li></ul>'
+      },
+      {
+        title: '1. ¿Qué es Producto (.fdl) y Flujo (Disparador)?',
+        body: '<p>Fénix separa <strong>QUÉ</strong> quieres construir de <strong>CÓMO</strong> se construye:</p><ul><li><strong>Producto (.fdl):</strong> archivo que describe tu app (visión, usuarios, features, requisitos y stack). Ej: <code>todo-app.fdl</code>.</li><li><strong>Flujo (Disparador):</strong> evento definido en un archivo <code>.wdl</code> que arranca una secuencia de pasos (ej. <code>FeatureRequested</code> o <code>ProductUpdated</code>).</li></ul>'
+      },
+      {
+        title: '2. Elige tu Motor de IA (Suscripciones o Local)',
+        body: '<p>En la barra superior puedes elegir con qué motor ejecutar:</p><ul><li><strong>antigravity-cli / codex-cli / claude-cli:</strong> usan tu suscripción oficial sin API keys.</li><li><strong>dry-run:</strong> modo offline instantáneo ideal para probar el flujo sin consumir cuota.</li></ul>'
+      },
+      {
+        title: '3. Flujo DAG y Gates de Aprobación Humana',
+        body: '<p>Al pulsar <strong>▶ Ejecutar Pipeline</strong>, cada tarjeta del flujo avanza de <code>Running</code> a <code>Completed</code> en tiempo real.</p><p>Cuando un paso tiene un <strong>Gate humano</strong> (ej. revisar Arquitectura o QA), el flujo se pausa en amarillo y aparece un botón verde <strong>✓ Aprobar y Continuar</strong>.</p>'
+      },
+      {
+        title: '4. Artefactos (Preview/Raw) y Generación de Código',
+        body: '<p>Haz clic en cualquier artefacto generado (como <code>architecture-blueprint.md</code>) para leerlo en <strong>Preview</strong> o <strong>Raw</strong>.</p><p>Usa <strong>⚙ Preview Código</strong> para ver qué archivos crearía Fénix y <strong>💾 Escribir Código</strong> cuando quieras guardarlos en disco.</p>'
+      }
+    ];
+    let tourIdx = 0;
+
+    function openTour(idx) {
+      tourIdx = Math.max(0, Math.min(idx, tourSteps.length - 1));
+      renderTour();
+      document.getElementById('tourOverlay').classList.add('visible');
+    }
+
+    function closeTour() {
+      document.getElementById('tourOverlay').classList.remove('visible');
+      try { localStorage.setItem('fenix_tour_seen', '1'); } catch (_) {}
+    }
+
+    function stepTour(delta) {
+      if (tourIdx + delta >= tourSteps.length) { closeTour(); return; }
+      openTour(tourIdx + delta);
+    }
+
+    function renderTour() {
+      const s = tourSteps[tourIdx];
+      document.getElementById('tourBadge').textContent = `Paso ${tourIdx + 1} de ${tourSteps.length}`;
+      document.getElementById('tourTitle').textContent = s.title;
+      document.getElementById('tourBody').innerHTML = s.body;
+      document.getElementById('tourPrevBtn').style.visibility = tourIdx === 0 ? 'hidden' : 'visible';
+      document.getElementById('tourNextBtn').textContent = tourIdx === tourSteps.length - 1 ? '¡Empezar!' : 'Siguiente';
+      document.getElementById('tourDots').innerHTML = tourSteps.map((_, i) =>
+        `<span class="tour-dot ${i === tourIdx ? 'active' : ''}"></span>`
+      ).join('');
+    }
+
     // Connect live SSE stream
     const es = new EventSource('/api/events');
     es.onmessage = () => refreshStatus();
@@ -406,6 +494,11 @@
     es.onopen = () => { document.getElementById('sseBadge').textContent = '● LIVE'; };
 
     refreshStatus();
+    try {
+      if (!localStorage.getItem('fenix_tour_seen')) {
+        openTour(0);
+      }
+    } catch (_) {}
   </script>
 </body>
 </html>
