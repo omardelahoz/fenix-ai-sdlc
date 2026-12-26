@@ -74,13 +74,14 @@ func NewGeminiCLIAdapter(model string) *CLIBridgeAdapter {
 // NewAntigravityCLIAdapter returns a preset CLIBridgeAdapter for Google Antigravity CLI (agy).
 func NewAntigravityCLIAdapter(model string) *CLIBridgeAdapter {
 	return NewCLIBridgeAdapter(&contracts.CLIBridgeConfig{
-		Name:      "antigravity-cli",
-		Binary:    "agy",
-		Args:      []string{"-p", "--disable-slash-commands", "--output-format", "text"},
-		Model:     model,
-		ModelFlag: "--model",
-		Timeout:   180,
-		LoginHint: "agy login",
+		Name:       "antigravity-cli",
+		Binary:     "agy",
+		Args:       []string{"--disable-slash-commands", "--output-format", "text"},
+		PromptFlag: "--print",
+		Model:      model,
+		ModelFlag:  "--model",
+		Timeout:    180,
+		LoginHint:  "agy login",
 	})
 }
 
@@ -102,9 +103,11 @@ func (a *CLIBridgeAdapter) Chat(ctx context.Context, prompt contracts.Prompt) (c
 	execCtx, cancel := context.WithTimeout(ctx, time.Duration(a.config.Timeout)*time.Second)
 	defer cancel()
 
-	cmd := a.buildCommand(execCtx)
-	stdinPayload := formatCLIPrompt(prompt)
-	cmd.Stdin = strings.NewReader(stdinPayload)
+	promptPayload := formatCLIPrompt(prompt)
+	cmd := a.buildCommand(execCtx, promptPayload)
+	if a.config.PromptFlag == "" {
+		cmd.Stdin = strings.NewReader(promptPayload)
+	}
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -130,7 +133,7 @@ func (a *CLIBridgeAdapter) Chat(ctx context.Context, prompt contracts.Prompt) (c
 	return contracts.Response{
 		Text:         text,
 		FinishReason: "stop",
-		TokenCount:   (len(stdinPayload) + len(text)) / 4,
+		TokenCount:   (len(promptPayload) + len(text)) / 4,
 		Model:        model,
 		Metadata: map[string]interface{}{
 			"transport": "subscription-cli",
@@ -148,8 +151,11 @@ func (a *CLIBridgeAdapter) Stream(ctx context.Context, prompt contracts.Prompt) 
 	}
 
 	execCtx, cancel := context.WithTimeout(ctx, time.Duration(a.config.Timeout)*time.Second)
-	cmd := a.buildCommand(execCtx)
-	cmd.Stdin = strings.NewReader(formatCLIPrompt(prompt))
+	promptPayload := formatCLIPrompt(prompt)
+	cmd := a.buildCommand(execCtx, promptPayload)
+	if a.config.PromptFlag == "" {
+		cmd.Stdin = strings.NewReader(promptPayload)
+	}
 
 	stdoutPipe, err := cmd.StdoutPipe()
 	if err != nil {
@@ -186,10 +192,13 @@ func (a *CLIBridgeAdapter) Stream(ctx context.Context, prompt contracts.Prompt) 
 	return ch, nil
 }
 
-func (a *CLIBridgeAdapter) buildCommand(ctx context.Context) *exec.Cmd {
+func (a *CLIBridgeAdapter) buildCommand(ctx context.Context, promptPayload string) *exec.Cmd {
 	args := append([]string(nil), a.config.Args...)
 	if a.config.Model != "" && a.config.ModelFlag != "" {
 		args = append([]string{a.config.ModelFlag, a.config.Model}, args...)
+	}
+	if a.config.PromptFlag != "" {
+		args = append(args, a.config.PromptFlag, promptPayload)
 	}
 
 	cmd := exec.CommandContext(ctx, a.config.Binary, args...)

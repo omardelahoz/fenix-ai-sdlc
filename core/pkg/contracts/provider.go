@@ -85,8 +85,9 @@ type GeminiConfig struct {
 type CLIBridgeConfig struct {
 	Name      string            // Provider identifier: "codex-cli", "claude-cli", "gemini-cli", "custom-cli"
 	Binary    string            // Executable name or absolute path (e.g., "codex", "claude", "gemini")
-	Args      []string          // Arguments passed before reading prompt from stdin
-	Model     string            // Optional model override passed via ModelFlag
+	Args       []string          // Arguments passed to the subprocess
+	PromptFlag string            // Optional flag that takes the prompt directly (e.g., "--print"); if empty, prompt is sent via stdin
+	Model      string            // Optional model override passed via ModelFlag
 	ModelFlag string            // CLI flag for model selection (e.g., "--model" or "-m")
 	WorkDir   string            // Optional working directory for the subprocess
 	Timeout   int               // Timeout in seconds (defaults to 180)
