@@ -4,27 +4,40 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/contracts"
 )
 
+// TaskExecutor executes an ExecutionPackage and returns an ExecutionResult.
+type TaskExecutor func(ctx context.Context, pkg *contracts.ExecutionPackage) (*contracts.ExecutionResult, error)
+
 // FenixKernel is the implementation of the Kernel interface.
 type FenixKernel struct {
-	mu              sync.RWMutex
-	state           contracts.KernelState
-	executionMgr    contracts.ExecutionManager
-	memoryMgr       contracts.MemoryManager
-	stateMachine    contracts.StateMachine
-	handles         map[string]*contracts.ExecutionHandle
-	shutdownCtx     context.CancelFunc
-	stateCallbacks  []func(from, to contracts.KernelState)
+	mu             sync.RWMutex
+	state          contracts.KernelState
+	executionMgr   contracts.ExecutionManager
+	memoryMgr      contracts.MemoryManager
+	stateMachine   contracts.StateMachine
+	executor       TaskExecutor
+	handles        map[string]*contracts.ExecutionHandle
+	shutdownCtx    context.CancelFunc
+	stateCallbacks []func(from, to contracts.KernelState)
+}
+
+// SetExecutor registers a TaskExecutor to run ExecutionPackages during Execute.
+func (k *FenixKernel) SetExecutor(exec TaskExecutor) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.executor = exec
 }
 
 // NewKernel creates a new FenixKernel instance.
 func NewKernel() *FenixKernel {
 	return &FenixKernel{
-		state:  contracts.StateUninitialized,
-		handles: make(map[string]*contracts.ExecutionHandle),
+		state:        contracts.StateUninitialized,
+		stateMachine: NewStateMachine(contracts.StateUninitialized),
+		handles:      make(map[string]*contracts.ExecutionHandle),
 	}
 }
 
@@ -38,15 +51,18 @@ func (k *FenixKernel) Initialize(ctx context.Context) error {
 	}
 
 	// Transition to Initializing
-	k.transition(contracts.StateInitializing)
+	if err := k.transition(contracts.StateInitializing); err != nil {
+		return err
+	}
 
 	// Initialize subsystems
 	k.executionMgr = NewExecutionManager()
 	k.memoryMgr = NewMemoryManager()
-	k.stateMachine = NewStateMachine(k.state)
 
 	// Transition to Running
-	k.transition(contracts.StateRunning)
+	if err := k.transition(contracts.StateRunning); err != nil {
+		return err
+	}
 
 	return nil
 }
@@ -61,7 +77,9 @@ func (k *FenixKernel) Shutdown(ctx context.Context) error {
 	}
 
 	// Transition to ShuttingDown
-	k.transition(contracts.StateShuttingDown)
+	if err := k.transition(contracts.StateShuttingDown); err != nil {
+		return err
+	}
 
 	// Cancel all running executions
 	for _, handle := range k.handles {
@@ -76,38 +94,53 @@ func (k *FenixKernel) Shutdown(ctx context.Context) error {
 	}
 
 	// Transition to Shutdown
-	k.transition(contracts.StateShutdown)
+	if err := k.transition(contracts.StateShutdown); err != nil {
+		return err
+	}
 
 	return nil
 }
 
 // Execute executes an ExecutionPackage and returns an ExecutionHandle.
 func (k *FenixKernel) Execute(ctx context.Context, pkg *contracts.ExecutionPackage) (*contracts.ExecutionHandle, error) {
-	k.mu.RLock()
-	defer k.mu.RUnlock()
-
+	k.mu.Lock()
 	if k.state != contracts.StateRunning {
-		return nil, fmt.Errorf("kernel not in running state, current state: %s", k.state)
+		state := k.state
+		k.mu.Unlock()
+		return nil, fmt.Errorf("kernel not in running state, current state: %s", state)
 	}
 
 	// Validate the package
 	if err := pkg.Validate(); err != nil {
+		k.mu.Unlock()
 		return nil, fmt.Errorf("package validation failed: %w", err)
 	}
 
 	// Create execution handle
 	handle, err := k.executionMgr.CreateHandle(pkg)
 	if err != nil {
+		k.mu.Unlock()
 		return nil, fmt.Errorf("failed to create execution handle: %w", err)
 	}
 
-	// Store handle
+	// Store handle and capture executor before releasing the lock
 	k.handles[pkg.Metadata.ID] = handle
+	exec := k.executor
+	k.mu.Unlock()
 
-	// TODO: Actually execute the task (this would involve the Scheduler and Execution Engine)
-	// For now, we'll just mark it as completed for demonstration
+	if exec != nil {
+		handle.SetPhase("Executing")
+		start := time.Now()
+		res, execErr := exec(ctx, pkg)
+		handle.ProviderLatency = time.Since(start)
+		if execErr != nil {
+			handle.MarkFaulted(execErr)
+			return handle, execErr
+		}
+		handle.SetResult(res)
+	}
+
 	handle.MarkCompleted()
-
 	return handle, nil
 }
 
@@ -159,15 +192,21 @@ func (k *FenixKernel) State() contracts.KernelState {
 	return k.state
 }
 
-// transition performs a state transition and notifies callbacks.
-func (k *FenixKernel) transition(to contracts.KernelState) {
+// transition performs a state transition through the StateMachine and notifies callbacks.
+func (k *FenixKernel) transition(to contracts.KernelState) error {
 	from := k.state
+	if k.stateMachine != nil {
+		if err := k.stateMachine.Transition(to); err != nil {
+			return err
+		}
+	}
 	k.state = to
 
 	// Notify callbacks
 	for _, callback := range k.stateCallbacks {
 		callback(from, to)
 	}
+	return nil
 }
 
 // OnTransition registers a callback for state transitions.

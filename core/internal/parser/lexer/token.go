@@ -11,6 +11,9 @@ const (
 	TokenError
 	TokenComment
 	TokenWhitespace
+	TokenNewline
+	TokenIndent
+	TokenDedent
 
 	// Literals
 	TokenString
@@ -65,6 +68,7 @@ const (
 	TokenRequirement
 	TokenAcceptance
 	TokenArchitecture
+	TokenTests
 	TokenImplementation
 	TokenRelease
 
@@ -72,6 +76,7 @@ const (
 	TokenWorkflow
 	TokenStage
 	TokenProcessor
+	TokenProcessors
 	TokenPolicy
 	TokenDepends
 	TokenFanout
@@ -81,15 +86,19 @@ const (
 	TokenGate
 	TokenTimeout
 	TokenApprovers
+	TokenMinimum
 
 	// PMF-specific keywords
 	TokenProcessorManifest
 	TokenInput
 	TokenOutput
 	TokenCapability
+	TokenCapabilities
 	TokenVersion
 	TokenAuthor
 	TokenDescription
+	TokenContracts
+	TokenInference
 
 	// At-sign attributes
 	TokenAtSign
@@ -106,6 +115,12 @@ func (t TokenType) String() string {
 		return "COMMENT"
 	case TokenWhitespace:
 		return "WHITESPACE"
+	case TokenNewline:
+		return "NEWLINE"
+	case TokenIndent:
+		return "INDENT"
+	case TokenDedent:
+		return "DEDENT"
 	case TokenString:
 		return "STRING"
 	case TokenNumber:
@@ -178,6 +193,78 @@ func (t TokenType) String() string {
 	return ">"
 	case TokenAtSign:
 		return "@"
+	case TokenProduct:
+		return "product"
+	case TokenVision:
+		return "vision"
+	case TokenUsers:
+		return "users"
+	case TokenConstraints:
+		return "constraints"
+	case TokenFeature:
+		return "feature"
+	case TokenStory:
+		return "story"
+	case TokenRequirement:
+		return "requirement"
+	case TokenAcceptance:
+		return "acceptance"
+	case TokenArchitecture:
+		return "architecture"
+	case TokenTests:
+		return "tests"
+	case TokenImplementation:
+		return "implementation"
+	case TokenRelease:
+		return "release"
+	case TokenWorkflow:
+		return "workflow"
+	case TokenStage:
+		return "stage"
+	case TokenProcessor:
+		return "processor"
+	case TokenProcessors:
+		return "processors"
+	case TokenPolicy:
+		return "policy"
+	case TokenDepends:
+		return "depends"
+	case TokenFanout:
+		return "fanout"
+	case TokenStrategy:
+		return "strategy"
+	case TokenOn:
+		return "on"
+	case TokenPipeline:
+		return "pipeline"
+	case TokenGate:
+		return "gate"
+	case TokenTimeout:
+		return "timeout"
+	case TokenApprovers:
+		return "approvers"
+	case TokenMinimum:
+		return "minimum"
+	case TokenProcessorManifest:
+		return "processor_manifest"
+	case TokenInput:
+		return "input"
+	case TokenOutput:
+		return "output"
+	case TokenCapability:
+		return "capability"
+	case TokenCapabilities:
+		return "capabilities"
+	case TokenVersion:
+		return "version"
+	case TokenAuthor:
+		return "author"
+	case TokenDescription:
+		return "description"
+	case TokenContracts:
+		return "contracts"
+	case TokenInference:
+		return "inference"
 	default:
 		return fmt.Sprintf("UNKNOWN(%d)", t)
 	}
@@ -189,14 +276,16 @@ func (t TokenType) IsKeyword() bool {
 		t == TokenProduct || t == TokenVision || t == TokenUsers ||
 		t == TokenConstraints || t == TokenFeature || t == TokenStory ||
 		t == TokenRequirement || t == TokenAcceptance || t == TokenArchitecture ||
-		t == TokenImplementation || t == TokenRelease ||
+		t == TokenTests || t == TokenImplementation || t == TokenRelease ||
 		t == TokenWorkflow || t == TokenStage || t == TokenProcessor ||
-		t == TokenPolicy || t == TokenDepends || t == TokenFanout ||
-		t == TokenStrategy || t == TokenOn || t == TokenPipeline ||
-		t == TokenGate || t == TokenTimeout || t == TokenApprovers ||
+		t == TokenProcessors || t == TokenPolicy || t == TokenDepends ||
+		t == TokenFanout || t == TokenStrategy || t == TokenOn ||
+		t == TokenPipeline || t == TokenGate || t == TokenTimeout ||
+		t == TokenApprovers || t == TokenMinimum ||
 		t == TokenProcessorManifest || t == TokenInput || t == TokenOutput ||
-		t == TokenCapability || t == TokenVersion || t == TokenAuthor ||
-		t == TokenDescription
+		t == TokenCapability || t == TokenCapabilities || t == TokenVersion ||
+		t == TokenAuthor || t == TokenDescription || t == TokenContracts ||
+		t == TokenInference
 }
 
 // IsLiteral returns true if the token type is a literal.

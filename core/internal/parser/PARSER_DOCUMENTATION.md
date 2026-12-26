@@ -8,20 +8,22 @@ The Parser module implements the Language System for Fénix (SPEC-300). It provi
 
 ```
 core/internal/parser/
-├── lexer/              # Lexical analysis
+├── lexer/              # Indentation-aware lexical analysis (NEWLINE, INDENT, DEDENT)
 │   ├── token.go        # Token types and definitions
-│   └── lexer.go        # Lexer implementation
+│   └── lexer.go        # Lexer implementation with source slicing
 ├── grammar/            # Grammar definitions
-│   ├── grammar.go      # Grammar interface
+│   ├── grammar.go      # Grammar interface & ParserContext helpers
 │   ├── fdl_grammar.go  # FDL grammar implementation
 │   ├── wdl_grammar.go  # WDL grammar implementation
-│   └── pmf_grammar.go  # PMF grammar implementation
-├── cst/                # Concrete Syntax Tree (Green/Red Tree) - PENDING
-├── ast/                # Abstract Syntax Tree - PENDING
-├── binder/             # Binding engine - PENDING
-├── semantic/           # Semantic analyzer - PENDING
+│   └── pmf_grammar.go  # PMF grammar implementation (legacy + SPEC-105)
+├── cst/                # Concrete Syntax Tree (Green/Red Tree) - PROTOTYPE
+│   └── cst.go
 ├── parser.go           # Generic parser engine
-└── parser_test.go      # Tests
+├── validate.go         # Semantic validation (FDL, WDL DAG/cycle checks, PMF)
+└── parser_test.go      # Unit, golden (fenix-examples), and error tests
+
+core/pkg/parser/
+└── parser.go           # Public validation API consumed by cmd/fenix
 ```
 
 ## Compiler Pipeline
@@ -294,34 +296,31 @@ for _, token := range tokens {
 }
 ```
 
-## Testing
+## Testing & CLI Validation
 
 ```bash
-# Run all parser tests
-cd core/internal/parser
-go test ./...
+# Run all parser tests (including golden tests over fenix-examples/)
+go test -v ./core/internal/parser/...
 
-# Run specific test
-go test -run TestParser
-
-# Run with coverage
-go test -cover ./...
+# Validate all example FDL/WDL files via the CLI
+go run ./cmd/fenix validate fenix-examples
 ```
 
 ## Current Status
 
 | Component | Status | Progress |
 |-----------|--------|----------|
-| **Lexer** | ✅ Complete | 100% |
+| **Lexer (indentation-aware)** | ✅ Complete | 100% |
 | **Parser Engine** | ✅ Complete | 100% |
 | **Grammar Interface** | ✅ Complete | 100% |
 | **FDL Grammar** | ✅ Complete | 100% |
 | **WDL Grammar** | ✅ Complete | 100% |
-| **PMF Grammar** | ✅ Complete | 100% |
-| **CST (Green/Red Tree)** | 🔴 Not Started | 0% |
-| **AST (Canonical)** | 🔴 Not Started | 0% |
-| **Binder** | 🔴 Not Started | 0% |
-| **Semantic Analyzer** | 🔴 Not Started | 0% |
+| **PMF Grammar (incl. SPEC-105)** | ✅ Complete | 100% |
+| **Semantic Validator (base + DAG cycles)** | 🟡 Partial | 60% |
+| **Public API & `fenix validate` CLI** | ✅ Complete | 100% |
+| **CST (Green/Red Tree)** | 🟡 Prototype (not yet wired to parser) | 30% |
+| **Canonical AST & Binder** | 🔴 Not Started | 0% |
+| **Canonical Language IR** | 🔴 Not Started | 0% |
 
 ## Design Principles
 

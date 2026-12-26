@@ -43,7 +43,7 @@ func (a *AntigravityAdapter) Chat(ctx context.Context, prompt contracts.Prompt) 
 		"model":        a.config.Model,
 		"max_tokens":   a.config.MaxTokens,
 		"temperature":  a.config.Temperature,
-		"messages":     buildMessages(prompt),
+		"messages":     buildAntigravityMessages(prompt),
 		"workspace_id": a.config.WorkspaceID,
 		"project_id":   a.config.ProjectID,
 	}
@@ -133,7 +133,7 @@ func (a *AntigravityAdapter) Stream(ctx context.Context, prompt contracts.Prompt
 		"max_tokens":   a.config.MaxTokens,
 		"temperature":  a.config.Temperature,
 		"stream":       true,
-		"messages":     buildMessages(prompt),
+		"messages":     buildAntigravityMessages(prompt),
 		"workspace_id": a.config.WorkspaceID,
 		"project_id":   a.config.ProjectID,
 	}
@@ -260,8 +260,8 @@ func (a *AntigravityAdapter) AvailableModels() []string {
 	}
 }
 
-// buildMessages converts a Prompt to Antigravity's message format.
-func buildMessages(prompt contracts.Prompt) []map[string]string {
+// buildAntigravityMessages converts a Prompt to Antigravity's message format.
+func buildAntigravityMessages(prompt contracts.Prompt) []map[string]string {
 	messages := []map[string]string{}
 
 	// Add system message if present

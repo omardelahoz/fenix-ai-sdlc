@@ -1,6 +1,7 @@
 package lexer
 
 import (
+	"fmt"
 	"unicode"
 	"unicode/utf8"
 )
@@ -43,83 +44,160 @@ type Token struct {
 	Trailing []Trivia // Trivia after the token
 }
 
-// Lexer tokenizes source text into tokens.
+// Lexer tokenizes indentation-sensitive source text into tokens.
 type Lexer struct {
-	source   string
-	pos      Position
-	ch       rune
-	atEOF    bool
-	fileName string
+	source      string
+	fileName    string
+	offset      int // byte offset of current rune ch
+	nextOffset  int // byte offset of next rune after ch
+	line        int // 1-based line of current rune ch
+	column      int // 1-based column of current rune ch
+	ch          rune
+	atEOF       bool
+	atLineStart bool
+	indentStack []int
+	pending     []Token
 }
 
 // NewLexer creates a new lexer for the given source text.
 func NewLexer(source, fileName string) *Lexer {
 	l := &Lexer{
-		source:   source,
-		pos:      Position{Line: 1, Column: 1, Offset: 0},
-		fileName: fileName,
+		source:      source,
+		fileName:    fileName,
+		line:        1,
+		column:      0,
+		atLineStart: true,
+		indentStack: []int{0},
 	}
 	l.readChar()
 	return l
 }
 
-// readChar reads the next character from the source.
+// FileName returns the file name associated with this lexer.
+func (l *Lexer) FileName() string {
+	return l.fileName
+}
+
+// Source returns the full source string.
+func (l *Lexer) Source() string {
+	return l.source
+}
+
+// Slice returns the substring of source between byte offsets [start, end).
+func (l *Lexer) Slice(start, end int) string {
+	if start < 0 {
+		start = 0
+	}
+	if end > len(l.source) {
+		end = len(l.source)
+	}
+	if start >= end {
+		return ""
+	}
+	return l.source[start:end]
+}
+
+// currentPos returns the Position of the current character.
+func (l *Lexer) currentPos() Position {
+	return Position{
+		Line:   l.line,
+		Column: l.column,
+		Offset: l.offset,
+	}
+}
+
+// readChar advances to the next rune in the source.
 func (l *Lexer) readChar() {
-	if l.pos.Offset >= len(l.source) {
+	if l.nextOffset >= len(l.source) {
+		l.offset = len(l.source)
 		l.atEOF = true
 		l.ch = 0
 		return
 	}
 
-	l.ch, _ = l.at(l.pos.Offset)
-	l.pos.Offset++
-}
-
-// at returns the rune at the given offset.
-func (l *Lexer) at(offset int) (rune, int) {
-	if offset >= len(l.source) {
-		return 0, 0
+	if l.ch == '\n' {
+		l.line++
+		l.column = 0
 	}
-	return utf8.DecodeRuneInString(l.source[offset:])
+
+	l.offset = l.nextOffset
+	r, size := utf8.DecodeRuneInString(l.source[l.offset:])
+	l.ch = r
+	l.nextOffset = l.offset + size
+	l.column++
 }
 
-// peek returns the next character without consuming it.
+// peek returns the next rune without consuming it.
 func (l *Lexer) peek() rune {
-	if l.atEOF {
+	if l.nextOffset >= len(l.source) {
 		return 0
 	}
-	ch, _ := l.at(l.pos.Offset)
-	return ch
+	r, _ := utf8.DecodeRuneInString(l.source[l.nextOffset:])
+	return r
 }
 
-// peekAhead peeks n characters ahead.
-func (l *Lexer) peekAhead(n int) rune {
-	if l.pos.Offset+n >= len(l.source) {
-		return 0
-	}
-	ch, _ := l.at(l.pos.Offset + n)
-	return ch
-}
-
-// NextToken returns the next token from the source.
+// NextToken returns the next token from the source, emitting INDENT, DEDENT, and NEWLINE tokens.
 func (l *Lexer) NextToken() Token {
-	// Skip whitespace but collect it as trivia
-	l.skipWhitespace()
+	// Drain any queued tokens (e.g., multiple DEDENTs).
+	if len(l.pending) > 0 {
+		tok := l.pending[0]
+		l.pending = l.pending[1:]
+		return tok
+	}
 
-	startPos := l.pos
+	// Handle start-of-line indentation, blank lines, and full-line comments.
+	if l.atLineStart {
+		if tok, ok := l.handleLineStart(); ok {
+			return tok
+		}
+	}
 
+	// Skip horizontal whitespace within a line.
+	for !l.atEOF && (l.ch == ' ' || l.ch == '\t' || l.ch == '\r') {
+		l.readChar()
+	}
+
+	// Skip inline comment up to newline or EOF.
+	if !l.atEOF && l.ch == '#' {
+		for !l.atEOF && l.ch != '\n' {
+			l.readChar()
+		}
+	}
+
+	// Handle EOF (flush remaining DEDENTs first).
+	if l.atEOF || l.ch == 0 {
+		return l.emitEOFTokens()
+	}
+
+	// Handle end of line.
+	if l.ch == '\n' {
+		startPos := l.currentPos()
+		l.readChar()
+		l.atLineStart = true
+		return Token{
+			Type:  TokenNewline,
+			Value: "\n",
+			Span:  Span{Start: startPos, End: l.currentPos()},
+		}
+	}
+
+	startPos := l.currentPos()
 	var tok Token
 	tok.Span.Start = startPos
 
 	switch l.ch {
-	case 0:
-		tok.Type = TokenEOF
-	case '#':
-		tok = l.readComment()
 	case '"':
-		tok = l.readString()
+		tok = l.readString('"')
 	case '\'':
-		tok = l.readString()
+		// Only treat single quote as string if closed on the same line;
+		// otherwise keep it as a single punctuation token so English contractions (e.g., don't) work.
+		if l.hasClosingQuoteOnLine('\'') {
+			tok = l.readString('\'')
+		} else {
+			tok.Type = TokenError
+			tok.Value = "'"
+			l.readChar()
+		}
 	case '{':
 		tok.Type = TokenLeftBrace
 		tok.Value = "{"
@@ -269,54 +347,147 @@ func (l *Lexer) NextToken() Token {
 		}
 	}
 
-	tok.Span.End = l.pos
+	tok.Span.End = l.currentPos()
 	return tok
 }
 
-// skipWhitespace skips whitespace characters.
-func (l *Lexer) skipWhitespace() {
-	for unicode.IsSpace(l.ch) && !l.atEOF {
-		if l.ch == '\n' {
-			l.pos.Line++
-			l.pos.Column = 1
-		} else {
-			l.pos.Column++
+// handleLineStart skips blank/comment-only lines and computes INDENT/DEDENT tokens.
+func (l *Lexer) handleLineStart() (Token, bool) {
+	for {
+		indent := 0
+		lineStartPos := l.currentPos()
+
+		for !l.atEOF && (l.ch == ' ' || l.ch == '\t' || l.ch == '\r') {
+			if l.ch == '\t' {
+				indent += 4
+			} else if l.ch == ' ' {
+				indent++
+			}
+			l.readChar()
 		}
-		l.readChar()
+
+		// Blank line: skip without changing indentation.
+		if !l.atEOF && l.ch == '\n' {
+			l.readChar()
+			continue
+		}
+
+		// Comment-only line: skip without changing indentation.
+		if !l.atEOF && l.ch == '#' {
+			for !l.atEOF && l.ch != '\n' {
+				l.readChar()
+			}
+			if !l.atEOF && l.ch == '\n' {
+				l.readChar()
+			}
+			continue
+		}
+
+		l.atLineStart = false
+
+		// EOF: flush DEDENTs.
+		if l.atEOF || l.ch == 0 {
+			return l.emitEOFTokens(), true
+		}
+
+		currentIndent := l.indentStack[len(l.indentStack)-1]
+		span := Span{Start: lineStartPos, End: l.currentPos()}
+
+		if indent > currentIndent {
+			l.indentStack = append(l.indentStack, indent)
+			return Token{
+				Type:  TokenIndent,
+				Value: fmt.Sprintf("%d", indent),
+				Span:  span,
+			}, true
+		}
+
+		if indent < currentIndent {
+			for len(l.indentStack) > 1 && l.indentStack[len(l.indentStack)-1] > indent {
+				l.indentStack = l.indentStack[:len(l.indentStack)-1]
+				l.pending = append(l.pending, Token{
+					Type:  TokenDedent,
+					Value: fmt.Sprintf("%d", indent),
+					Span:  span,
+				})
+			}
+
+			if l.indentStack[len(l.indentStack)-1] != indent {
+				l.pending = append(l.pending, Token{
+					Type:  TokenError,
+					Value: fmt.Sprintf("inconsistent indentation: got %d spaces, expected %d", indent, l.indentStack[len(l.indentStack)-1]),
+					Span:  span,
+				})
+			}
+
+			tok := l.pending[0]
+			l.pending = l.pending[1:]
+			return tok, true
+		}
+
+		// Same indentation level: continue lexing the line.
+		return Token{}, false
 	}
 }
 
-// readComment reads a comment line.
-func (l *Lexer) readComment() Token {
-	startPos := l.pos
-	l.readChar() // Skip '#'
+func (l *Lexer) emitEOFTokens() Token {
+	eofPos := l.currentPos()
+	span := Span{Start: eofPos, End: eofPos}
 
-	var comment string
-	for l.ch != '\n' && l.ch != 0 && !l.atEOF {
-		comment += string(l.ch)
-		l.readChar()
+	if len(l.indentStack) > 1 {
+		for len(l.indentStack) > 1 {
+			l.indentStack = l.indentStack[:len(l.indentStack)-1]
+			l.pending = append(l.pending, Token{
+				Type:  TokenDedent,
+				Value: "0",
+				Span:  span,
+			})
+		}
+		l.pending = append(l.pending, Token{
+			Type: TokenEOF,
+			Span: span,
+		})
+		tok := l.pending[0]
+		l.pending = l.pending[1:]
+		return tok
 	}
 
 	return Token{
-		Type:  TokenComment,
-		Value: comment,
-		Span: Span{
-			Start: startPos,
-			End:   l.pos,
-		},
+		Type: TokenEOF,
+		Span: span,
 	}
 }
 
+func (l *Lexer) hasClosingQuoteOnLine(quote rune) bool {
+	for i := l.nextOffset; i < len(l.source); {
+		r, size := utf8.DecodeRuneInString(l.source[i:])
+		if r == '\n' {
+			return false
+		}
+		if r == '\\' {
+			i += size
+			if i < len(l.source) {
+				_, escSize := utf8.DecodeRuneInString(l.source[i:])
+				i += escSize
+			}
+			continue
+		}
+		if r == quote {
+			return true
+		}
+		i += size
+	}
+	return false
+}
+
 // readString reads a string literal.
-func (l *Lexer) readString() Token {
-	startPos := l.pos
-	quote := l.ch
+func (l *Lexer) readString(quote rune) Token {
+	startPos := l.currentPos()
 	l.readChar() // Skip opening quote
 
 	var str string
-	for l.ch != quote && l.ch != 0 && !l.atEOF {
+	for !l.atEOF && l.ch != quote && l.ch != '\n' {
 		if l.ch == '\\' {
-			// Handle escape sequences
 			l.readChar()
 			switch l.ch {
 			case 'n':
@@ -340,70 +511,65 @@ func (l *Lexer) readString() Token {
 		l.readChar()
 	}
 
-	l.readChar() // Skip closing quote
+	if !l.atEOF && l.ch == quote {
+		l.readChar() // Skip closing quote
+	}
 
 	return Token{
 		Type:  TokenString,
 		Value: str,
 		Span: Span{
 			Start: startPos,
-			End:   l.pos,
+			End:   l.currentPos(),
 		},
 	}
 }
 
-// readNumber reads a number literal.
+// readNumber reads a number literal (including decimals).
 func (l *Lexer) readNumber() Token {
-	startPos := l.pos
-	var num string
+	startPos := l.currentPos()
+	startOffset := l.offset
 
-	for unicode.IsDigit(l.ch) && !l.atEOF {
-		num += string(l.ch)
+	for !l.atEOF && unicode.IsDigit(l.ch) {
 		l.readChar()
 	}
 
-	// Handle decimal point
-	if l.ch == '.' && unicode.IsDigit(l.peek()) {
-		num += string(l.ch)
+	if !l.atEOF && l.ch == '.' && unicode.IsDigit(l.peek()) {
 		l.readChar()
-		for unicode.IsDigit(l.ch) && !l.atEOF {
-			num += string(l.ch)
+		for !l.atEOF && unicode.IsDigit(l.ch) {
 			l.readChar()
 		}
 	}
 
+	endOffset := l.offset
 	return Token{
 		Type:  TokenNumber,
-		Value: num,
+		Value: l.source[startOffset:endOffset],
 		Span: Span{
 			Start: startPos,
-			End:   l.pos,
+			End:   l.currentPos(),
 		},
 	}
 }
 
 // readIdentifier reads an identifier or keyword.
 func (l *Lexer) readIdentifier() Token {
-	startPos := l.pos
-	var ident string
+	startPos := l.currentPos()
+	startOffset := l.offset
 
-	for (unicode.IsLetter(l.ch) || unicode.IsDigit(l.ch) || l.ch == '_') && !l.atEOF {
-		ident += string(l.ch)
+	for !l.atEOF && (unicode.IsLetter(l.ch) || unicode.IsDigit(l.ch) || l.ch == '_') {
 		l.readChar()
 	}
 
-	// Check if it's a keyword
+	ident := l.source[startOffset:l.offset]
 	tokenType := l.lookupKeyword(ident)
-	if tokenType == TokenIdentifier {
-		tokenType = TokenKeyword
-	}
 
 	return Token{
 		Type:  tokenType,
 		Value: ident,
 		Span: Span{
 			Start: startPos,
-			End:   l.pos,
+			End:   l.currentPos(),
 		},
 	}
 }
@@ -429,6 +595,8 @@ func (l *Lexer) lookupKeyword(ident string) TokenType {
 		return TokenAcceptance
 	case "architecture":
 		return TokenArchitecture
+	case "tests":
+		return TokenTests
 	case "implementation":
 		return TokenImplementation
 	case "release":
@@ -439,6 +607,8 @@ func (l *Lexer) lookupKeyword(ident string) TokenType {
 		return TokenStage
 	case "processor":
 		return TokenProcessor
+	case "processors":
+		return TokenProcessors
 	case "policy":
 		return TokenPolicy
 	case "depends":
@@ -457,6 +627,28 @@ func (l *Lexer) lookupKeyword(ident string) TokenType {
 		return TokenTimeout
 	case "approvers":
 		return TokenApprovers
+	case "minimum":
+		return TokenMinimum
+	case "processor_manifest":
+		return TokenProcessorManifest
+	case "input":
+		return TokenInput
+	case "output":
+		return TokenOutput
+	case "capability":
+		return TokenCapability
+	case "capabilities":
+		return TokenCapabilities
+	case "version":
+		return TokenVersion
+	case "author":
+		return TokenAuthor
+	case "description":
+		return TokenDescription
+	case "contracts":
+		return TokenContracts
+	case "inference":
+		return TokenInference
 	case "true", "false":
 		return TokenBoolean
 	case "null":
