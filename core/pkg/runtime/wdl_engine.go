@@ -53,6 +53,7 @@ type ProcessorExecutionRecord struct {
 	PolicyManifestSHA string                          `json:"policy_manifest_sha256,omitempty"`
 	AppliedPolicies   []string                        `json:"applied_policies,omitempty"`
 	PolicyTokensEst   int                             `json:"policy_tokens_est,omitempty"`
+	SelfHealAttempts  int                             `json:"self_heal_attempts,omitempty"`
 	Validations       []validators.ValidationEvidence `json:"validations,omitempty"`
 	Status            string                          `json:"status"`
 	Attempts          int                             `json:"attempts"`
@@ -117,10 +118,11 @@ type WDLEngine struct {
 	generatedDir   string
 	generatedFiles []string
 	eventSink      StageEventSink
-	agents         []*agents.AgentSpec
-	policies       []*policies.PolicySpec
-	policyResolver *policies.PolicyResolver
-	validators     []validators.ValidatorRunner
+	agents          []*agents.AgentSpec
+	policies        []*policies.PolicySpec
+	policyResolver  *policies.PolicyResolver
+	validators      []validators.ValidatorRunner
+	maxHealAttempts int
 }
 
 // NewWDLEngine creates a new WDL Pipeline Engine.
@@ -129,10 +131,11 @@ func NewWDLEngine(k *kernel.FenixKernel, registry *ProcessorRegistry, gateHandle
 		gateHandler = AutoApproveGateHandler
 	}
 	return &WDLEngine{
-		kernel:      k,
-		registry:    registry,
-		gateHandler: gateHandler,
-		validators:  validators.DefaultStageValidators(),
+		kernel:          k,
+		registry:        registry,
+		gateHandler:     gateHandler,
+		validators:      validators.DefaultStageValidators(),
+		maxHealAttempts: 2,
 	}
 }
 
@@ -179,6 +182,16 @@ func (e *WDLEngine) WithValidators(runners ...validators.ValidatorRunner) *WDLEn
 func (e *WDLEngine) WithCodeGenContext(fdlPath string, provider contracts.AIProvider) *WDLEngine {
 	e.fdlPath = fdlPath
 	e.provider = provider
+	return e
+}
+
+// WithMaxHealAttempts configures the maximum number of bounded self-healing repair
+// rounds when real tests fail in a Testing stage (default: 2; 0 disables self-healing).
+func (e *WDLEngine) WithMaxHealAttempts(maxAttempts int) *WDLEngine {
+	if maxAttempts < 0 {
+		maxAttempts = 0
+	}
+	e.maxHealAttempts = maxAttempts
 	return e
 }
 
@@ -545,11 +558,20 @@ func (e *WDLEngine) executeSingleProcessor(ctx context.Context, procNode *gramma
 
 			// Real source code emission during Implementation stages when FDL is available.
 			if isCodeEmissionProcessor(procNode.Name) && e.fdlPath != "" {
+				targetDir := ""
+				if e.outDir != "" {
+					prodSlug := "app"
+					if input.IR != nil && strings.TrimSpace(input.IR.Product.Name) != "" {
+						prodSlug = strings.ToLower(strings.TrimSpace(input.IR.Product.Name))
+					}
+					targetDir = filepath.Join(e.outDir, "generated", prodSlug)
+				}
 				genRes, genErr := RunGenerate(ctx, CodeGenOptions{
-					FDLPath:  e.fdlPath,
-					OutDir:   e.outDir,
-					Provider: e.provider,
-					Apply:    true,
+					FDLPath:   e.fdlPath,
+					OutDir:    e.outDir,
+					TargetDir: targetDir,
+					Provider:  e.provider,
+					Apply:     true,
 				})
 				if genErr != nil {
 					rec.Status = "Failed"
@@ -604,10 +626,68 @@ func (e *WDLEngine) executeSingleProcessor(ctx context.Context, procNode *gramma
 			PolicyManifestSHA: manifestSHA,
 			ResolvedPolicies:  len(appliedPolicyIDs),
 		}
-		evidences := make([]validators.ValidationEvidence, 0, len(runners))
-		for _, runner := range runners {
-			evidences = append(evidences, runner.Run(ctx, vctx))
+		runAllValidators := func() []validators.ValidationEvidence {
+			evs := make([]validators.ValidationEvidence, 0, len(runners))
+			for _, runner := range runners {
+				evs = append(evs, runner.Run(ctx, vctx))
+			}
+			return evs
 		}
+
+		evidences := runAllValidators()
+
+		// Bounded Self-Healing Loop: when real automated tests fail on generated code,
+		// feed the exact compiler/test failure back to code generation and re-run tests.
+		if isTestExecutionProcessor(procNode.Name) && genDir != "" && e.fdlPath != "" && e.maxHealAttempts > 0 {
+			for attempt := 1; attempt <= e.maxHealAttempts; attempt++ {
+				failReason, failed := findAutoTestFailure(evidences)
+				if !failed {
+					break
+				}
+				rec.SelfHealAttempts = attempt
+				e.emitEvent("self_heal.started", map[string]any{
+					"processor": procNode.Name,
+					"attempt":   attempt,
+					"max":       e.maxHealAttempts,
+					"error":     failReason,
+				})
+
+				backendAgent := agents.ResolveForProcessor(e.agents, "BackendProcessor")
+				_, repairErr := RunGenerate(ctx, CodeGenOptions{
+					FDLPath:       e.fdlPath,
+					OutDir:        e.outDir,
+					TargetDir:     genDir,
+					Provider:      e.provider,
+					Agent:         backendAgent,
+					Apply:         true,
+					RepairError:   failReason,
+					RepairAttempt: attempt,
+				})
+				if repairErr != nil {
+					e.emitEvent("self_heal.failed", map[string]any{
+						"processor": procNode.Name,
+						"attempt":   attempt,
+						"error":     repairErr.Error(),
+					})
+					break
+				}
+
+				evidences = runAllValidators()
+				if _, stillFailed := findAutoTestFailure(evidences); !stillFailed {
+					e.emitEvent("self_heal.succeeded", map[string]any{
+						"processor": procNode.Name,
+						"attempt":   attempt,
+					})
+					break
+				}
+				e.emitEvent("self_heal.failed", map[string]any{
+					"processor": procNode.Name,
+					"attempt":   attempt,
+					"error":     "tests still failing after repair attempt",
+				})
+			}
+		}
+
 		rec.Validations = evidences
 		if gateErr := validators.EvaluateGateReadiness(evidences); gateErr != nil {
 			rec.Status = "Failed"
@@ -1060,4 +1140,13 @@ func isCodeEmissionProcessor(name string) bool {
 func isTestExecutionProcessor(name string) bool {
 	n := strings.ToLower(strings.TrimSpace(name))
 	return n == "testprocessor" || n == "qaprocessor"
+}
+
+func findAutoTestFailure(evidences []validators.ValidationEvidence) (string, bool) {
+	for _, ev := range evidences {
+		if ev.ValidatorID == "AutoTestSuiteValidator" && ev.Status == validators.StatusFail {
+			return ev.Reason, true
+		}
+	}
+	return "", false
 }

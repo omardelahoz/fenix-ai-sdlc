@@ -553,6 +553,9 @@
           const shaShort = p.policy_manifest_sha256 ? ` · SHA ${escapeHtml(p.policy_manifest_sha256.slice(0, 8))}` : '';
           pills.push(`<span class="gov-pill sha">🛡 ${p.applied_policies.length} políticas verificadas${shaShort}</span>`);
         }
+        if (p.self_heal_attempts && p.self_heal_attempts > 0) {
+          pills.push(`<span class="gov-pill code">🩹 Auto-corregido (${p.self_heal_attempts} ${p.self_heal_attempts === 1 ? 'intento' : 'intentos'})</span>`);
+        }
       });
       if (rep.generated_dir && (stage.stage_name === 'Implementation' || stage.stage_name === 'Testing' || stage.stage_name === 'Review')) {
         const count = (rep.generated_files || []).length;

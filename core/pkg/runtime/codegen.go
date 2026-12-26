@@ -16,12 +16,14 @@ import (
 
 // CodeGenOptions configures real source code generation from an FDL specification.
 type CodeGenOptions struct {
-	FDLPath   string
-	OutDir    string // Artifact output directory (default: _fenix/artifacts)
-	TargetDir string // Target directory for generated source code (default: _fenix/generated/<product>)
-	Provider  contracts.AIProvider
-	Agent     *agents.AgentSpec
-	Apply     bool // When false, only computes a dry-run preview without writing source files
+	FDLPath       string
+	OutDir        string // Artifact output directory (default: _fenix/artifacts)
+	TargetDir     string // Target directory for generated source code (default: _fenix/generated/<product>)
+	Provider      contracts.AIProvider
+	Agent         *agents.AgentSpec
+	Apply         bool   // When false, only computes a dry-run preview without writing source files
+	RepairError   string // Optional compiler/test failure output for bounded self-healing
+	RepairAttempt int    // 1-indexed self-healing attempt number
 }
 
 // CodeGenResult summarizes a code generation run.
@@ -113,9 +115,14 @@ Rules:
 			sysMsg = opts.Agent.SystemPrompt() + "\n\n" + sysMsg
 		}
 
+		userPayload := normalizedIR
+		if strings.TrimSpace(opts.RepairError) != "" {
+			userPayload += fmt.Sprintf("\n\n### Automated Build / Test Failure to Fix (Self-Healing Attempt %d)\nFix the root cause of the following real build/test failure without weakening tests or removing assertions, and return the complete corrected CodeBundle JSON:\n%s\n", opts.RepairAttempt, strings.TrimSpace(opts.RepairError))
+		}
+
 		handle, err = executeThroughKernel(ctx, k, provider,
 			"com.fenix.code_emitter", "1.0.0", "GenerateCode",
-			sysMsg, normalizedIR, buildRes.Artifact)
+			sysMsg, userPayload, buildRes.Artifact)
 		if err != nil {
 			return nil, err
 		}
