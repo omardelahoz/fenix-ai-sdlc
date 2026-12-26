@@ -1,6 +1,9 @@
 package grammar
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/omardelahoz/fenix-ai-sdlc/core/internal/parser/lexer"
 )
 
@@ -18,66 +21,119 @@ func (g *PMFGrammar) Name() string {
 }
 
 // ParseRoot parses the root of a PMF document.
+// Supports both "processor_manifest <Name>" and SPEC-105 "processor <Name>".
 func (g *PMFGrammar) ParseRoot(ctx *ParserContext) (Node, error) {
-	// PMF document starts with "processor_manifest <name>"
-	if !g.expectKeyword(ctx, "processor_manifest") {
+	ctx.SkipNewlines()
+
+	if ctx.Check(lexer.TokenError) {
+		ctx.AddError(ctx.CurrentToken.Value, ctx.CurrentToken.Span)
 		return nil, ctx.Errors[0]
 	}
 
-	// Processor manifest name
-	if !g.expect(ctx, lexer.TokenIdentifier) {
+	if ctx.CheckKeyword("processor_manifest") || ctx.CheckKeyword("processor") {
+		ctx.Advance()
+	} else {
+		ctx.AddError(fmt.Sprintf("expected 'processor_manifest' or 'processor', got %q", ctx.CurrentToken.Value), ctx.CurrentToken.Span)
 		return nil, ctx.Errors[0]
 	}
 
-	// Create document node
+	manifestName, manifestSpan := ctx.ReadWord()
+	if manifestName == "" {
+		ctx.AddError("expected processor name", manifestSpan)
+		return nil, ctx.Errors[len(ctx.Errors)-1]
+	}
+	ctx.SkipLine()
+	ctx.SkipNewlines()
+
 	doc := &ProcessorManifestNode{
-		Name: ctx.CurrentToken.Value,
-		Span: ctx.CurrentToken.Span,
+		Name:     manifestName,
+		NodeSpan: manifestSpan,
 	}
 
-	// Parse manifest sections
-	for !g.check(ctx, lexer.TokenEOF) {
+	indentedBody := ctx.Match(lexer.TokenIndent)
+
+	for !ctx.Check(lexer.TokenEOF) {
+		ctx.SkipNewlines()
+		if ctx.Check(lexer.TokenEOF) {
+			break
+		}
+		if indentedBody && ctx.Check(lexer.TokenDedent) {
+			ctx.Advance()
+			break
+		}
+		if ctx.Check(lexer.TokenError) {
+			ctx.AddError(ctx.CurrentToken.Value, ctx.CurrentToken.Span)
+			ctx.Advance()
+			continue
+		}
+
 		switch {
-		case g.checkKeyword(ctx, "version"):
-			version, err := g.parseVersion(ctx)
-			if err != nil {
-				return nil, err
+		case ctx.CheckKeyword("version"):
+			span := ctx.CurrentToken.Span
+			ctx.Advance()
+			val, _ := ctx.ReadWord()
+			ctx.SkipLine()
+			doc.Version = &VersionNode{Value: val, NodeSpan: span}
+		case ctx.CheckKeyword("api"):
+			ctx.Advance()
+			val, _ := ctx.ReadWord()
+			ctx.SkipLine()
+			doc.APIVersion = val
+		case ctx.CheckKeyword("author"):
+			span := ctx.CurrentToken.Span
+			ctx.Advance()
+			val, _ := ctx.ReadLineText()
+			ctx.ConsumeEndOfLine()
+			doc.Author = &AuthorNode{Name: val, NodeSpan: span}
+		case ctx.CheckKeyword("description"):
+			span := ctx.CurrentToken.Span
+			ctx.Advance()
+			inline, _ := ctx.ReadLineText()
+			ctx.ConsumeEndOfLine()
+			ctx.SkipNewlines()
+			var lines []string
+			if inline != "" {
+				lines = append(lines, inline)
 			}
-			doc.Version = version
-		case g.checkKeyword(ctx, "author"):
-			author, err := g.parseAuthor(ctx)
-			if err != nil {
-				return nil, err
+			if ctx.Check(lexer.TokenIndent) {
+				lines = append(lines, g.parseListBlock(ctx)...)
 			}
-			doc.Author = author
-		case g.checkKeyword(ctx, "description"):
-			description, err := g.parseDescription(ctx)
-			if err != nil {
-				return nil, err
+			doc.Description = &DescriptionNode{Text: strings.Join(lines, " "), NodeSpan: span}
+		case ctx.CheckKeyword("dependencies"):
+			ctx.Advance()
+			ctx.SkipLine()
+			ctx.SkipNewlines()
+			if ctx.Check(lexer.TokenIndent) {
+				doc.Dependencies = append(doc.Dependencies, g.parseListBlock(ctx)...)
 			}
-			doc.Description = description
-		case g.checkKeyword(ctx, "input"):
-			input, err := g.parseInput(ctx)
-			if err != nil {
-				return nil, err
+		case ctx.CheckKeyword("input"):
+			doc.Inputs = append(doc.Inputs, g.parseIO(ctx, true))
+		case ctx.CheckKeyword("output"):
+			doc.Outputs = append(doc.Outputs, g.parseIO(ctx, false))
+		case ctx.CheckKeyword("capability"):
+			span := ctx.CurrentToken.Span
+			ctx.Advance()
+			val, _ := ctx.ReadWord()
+			ctx.SkipLine()
+			doc.Capabilities = append(doc.Capabilities, &CapabilityNode{Name: val, NodeSpan: span})
+		case ctx.CheckKeyword("capabilities"):
+			span := ctx.CurrentToken.Span
+			ctx.Advance()
+			ctx.SkipLine()
+			ctx.SkipNewlines()
+			if ctx.Check(lexer.TokenIndent) {
+				for _, item := range g.parseListBlock(ctx) {
+					doc.Capabilities = append(doc.Capabilities, &CapabilityNode{Name: item, NodeSpan: span})
+				}
 			}
-			doc.Inputs = append(doc.Inputs, input)
-		case g.checkKeyword(ctx, "output"):
-			output, err := g.parseOutput(ctx)
-			if err != nil {
-				return nil, err
-			}
-			doc.Outputs = append(doc.Outputs, output)
-		case g.checkKeyword(ctx, "capability"):
-			capability, err := g.parseCapability(ctx)
-			if err != nil {
-				return nil, err
-			}
-			doc.Capabilities = append(doc.Capabilities, capability)
+		case ctx.CheckKeyword("contracts"):
+			doc.Contracts = g.parseContracts(ctx)
+		case ctx.CheckKeyword("inference"):
+			doc.Inference = g.parseInference(ctx)
 		default:
-			// Skip unknown tokens
-			ctx.CurrentToken = ctx.PeekToken
-			ctx.PeekToken = ctx.Lexer.NextToken()
+			ctx.AddError(fmt.Sprintf("unexpected directive %q in PMF manifest %q", ctx.CurrentToken.Value, manifestName), ctx.CurrentToken.Span)
+			ctx.SkipLine()
+			ctx.SkipBlock()
 		}
 	}
 
@@ -87,8 +143,10 @@ func (g *PMFGrammar) ParseRoot(ctx *ParserContext) (Node, error) {
 // IsKeyword returns true if the identifier is a PMF keyword.
 func (g *PMFGrammar) IsKeyword(ident string) bool {
 	switch ident {
-	case "processor_manifest", "version", "author", "description",
-		"input", "output", "capability", "type", "required", "optional":
+	case "processor_manifest", "processor", "version", "api", "author", "description",
+		"dependencies", "input", "output", "capability", "capabilities",
+		"contracts", "consumes", "produces", "guarantees",
+		"inference", "profile", "type", "required", "optional":
 		return true
 	default:
 		return false
@@ -100,6 +158,8 @@ func (g *PMFGrammar) GetKeywordType(ident string) lexer.TokenType {
 	switch ident {
 	case "processor_manifest":
 		return lexer.TokenProcessorManifest
+	case "processor":
+		return lexer.TokenProcessor
 	case "version":
 		return lexer.TokenVersion
 	case "author":
@@ -112,191 +172,183 @@ func (g *PMFGrammar) GetKeywordType(ident string) lexer.TokenType {
 		return lexer.TokenOutput
 	case "capability":
 		return lexer.TokenCapability
+	case "capabilities":
+		return lexer.TokenCapabilities
+	case "contracts":
+		return lexer.TokenContracts
+	case "inference":
+		return lexer.TokenInference
 	default:
 		return lexer.TokenIdentifier
 	}
 }
 
-// Helper methods for parsing PMF structures
+func (g *PMFGrammar) parseIO(ctx *ParserContext, isInput bool) *InputOutputNode {
+	span := ctx.CurrentToken.Span
+	ctx.Advance() // consume input/output
 
-func (g *PMFGrammar) expectKeyword(ctx *ParserContext, keyword string) bool {
-	if ctx.CurrentToken.Type == lexer.TokenKeyword && ctx.CurrentToken.Value == keyword {
-		ctx.CurrentToken = ctx.PeekToken
-		ctx.PeekToken = ctx.Lexer.NextToken()
-		return true
-	}
-	ctx.Errors = append(ctx.Errors, ParseError{
-		Message: "expected keyword '" + keyword + "'",
-		Span:    ctx.CurrentToken.Span,
-	})
-	return false
-}
-
-func (g *PMFGrammar) expect(ctx *ParserContext, tokenType lexer.TokenType) bool {
-	if ctx.CurrentToken.Type == tokenType {
-		ctx.CurrentToken = ctx.PeekToken
-		ctx.PeekToken = ctx.Lexer.NextToken()
-		return true
-	}
-	ctx.Errors = append(ctx.Errors, ParseError{
-		Message: "expected " + tokenType.String(),
-		Span:    ctx.CurrentToken.Span,
-	})
-	return false
-}
-
-func (g *PMFGrammar) check(ctx *ParserContext, tokenType lexer.TokenType) bool {
-	return ctx.CurrentToken.Type == tokenType
-}
-
-func (g *PMFGrammar) checkKeyword(ctx *ParserContext, keyword string) bool {
-	return ctx.CurrentToken.Type == lexer.TokenKeyword && ctx.CurrentToken.Value == keyword
-}
-
-func (g *PMFGrammar) parseVersion(ctx *ParserContext) (*VersionNode, error) {
-	g.expectKeyword(ctx, "version")
-
-	version := &VersionNode{
-		Span: ctx.CurrentToken.Span,
-	}
-
-	// Version value
-	version.Value = ctx.CurrentToken.Value
-	ctx.CurrentToken = ctx.PeekToken
-	ctx.PeekToken = ctx.Lexer.NextToken()
-
-	return version, nil
-}
-
-func (g *PMFGrammar) parseAuthor(ctx *ParserContext) (*AuthorNode, error) {
-	g.expectKeyword(ctx, "author")
-
-	author := &AuthorNode{
-		Span: ctx.CurrentToken.Span,
-	}
-
-	// Author value
-	author.Name = ctx.CurrentToken.Value
-	ctx.CurrentToken = ctx.PeekToken
-	ctx.PeekToken = ctx.Lexer.NextToken()
-
-	return author, nil
-}
-
-func (g *PMFGrammar) parseDescription(ctx *ParserContext) (*DescriptionNode, error) {
-	g.expectKeyword(ctx, "description")
-
-	description := &DescriptionNode{
-		Span: ctx.CurrentToken.Span,
-	}
-
-	// Description text
-	var text string
-	for !g.check(ctx, lexer.TokenEOF) && !g.isSectionStart(ctx) {
-		text += ctx.CurrentToken.Value + " "
-		ctx.CurrentToken = ctx.PeekToken
-		ctx.PeekToken = ctx.Lexer.NextToken()
-	}
-
-	description.Text = text
-	return description, nil
-}
-
-func (g *PMFGrammar) parseInput(ctx *ParserContext) (*InputOutputNode, error) {
-	g.expectKeyword(ctx, "input")
-
+	name, _ := ctx.ReadWord()
 	io := &InputOutputNode{
-		Span:    ctx.CurrentToken.Span,
-		IsInput: true,
+		Name:     name,
+		IsInput:  isInput,
+		NodeSpan: span,
 	}
 
-	// Input name
-	io.Name = ctx.CurrentToken.Value
-	ctx.CurrentToken = ctx.PeekToken
-	ctx.PeekToken = ctx.Lexer.NextToken()
-
-	// Parse type
-	if g.checkKeyword(ctx, "type") {
-		g.expectKeyword(ctx, "type")
-		io.Type = ctx.CurrentToken.Value
-		ctx.CurrentToken = ctx.PeekToken
-		ctx.PeekToken = ctx.Lexer.NextToken()
+	for !ctx.Check(lexer.TokenNewline) && !ctx.Check(lexer.TokenDedent) && !ctx.Check(lexer.TokenEOF) {
+		switch {
+		case ctx.CheckKeyword("type"):
+			ctx.Advance()
+			io.DataType, _ = ctx.ReadWord()
+		case ctx.CheckKeyword("required"):
+			ctx.Advance()
+			io.Required = true
+		case ctx.CheckKeyword("optional"):
+			ctx.Advance()
+			io.Required = false
+		default:
+			ctx.Advance()
+		}
 	}
-
-	// Parse required/optional
-	if g.checkKeyword(ctx, "required") {
-		io.Required = true
-		ctx.CurrentToken = ctx.PeekToken
-		ctx.PeekToken = ctx.Lexer.NextToken()
-	} else if g.checkKeyword(ctx, "optional") {
-		io.Required = false
-		ctx.CurrentToken = ctx.PeekToken
-		ctx.PeekToken = ctx.Lexer.NextToken()
-	}
-
-	return io, nil
+	ctx.ConsumeEndOfLine()
+	return io
 }
 
-func (g *PMFGrammar) parseOutput(ctx *ParserContext) (*InputOutputNode, error) {
-	g.expectKeyword(ctx, "output")
+func (g *PMFGrammar) parseContracts(ctx *ParserContext) *ContractsNode {
+	span := ctx.CurrentToken.Span
+	ctx.Advance() // consume contracts
+	ctx.SkipLine()
+	ctx.SkipNewlines()
 
-	io := &InputOutputNode{
-		Span:    ctx.CurrentToken.Span,
-		IsInput: false,
+	c := &ContractsNode{NodeSpan: span}
+	if !ctx.Match(lexer.TokenIndent) {
+		return c
 	}
 
-	// Output name
-	io.Name = ctx.CurrentToken.Value
-	ctx.CurrentToken = ctx.PeekToken
-	ctx.PeekToken = ctx.Lexer.NextToken()
-
-	// Parse type
-	if g.checkKeyword(ctx, "type") {
-		g.expectKeyword(ctx, "type")
-		io.Type = ctx.CurrentToken.Value
-		ctx.CurrentToken = ctx.PeekToken
-		ctx.PeekToken = ctx.Lexer.NextToken()
+	for !ctx.Check(lexer.TokenDedent) && !ctx.Check(lexer.TokenEOF) {
+		ctx.SkipNewlines()
+		if ctx.Check(lexer.TokenDedent) || ctx.Check(lexer.TokenEOF) {
+			break
+		}
+		switch {
+		case ctx.CheckKeyword("consumes"):
+			ctx.Advance()
+			ctx.SkipLine()
+			ctx.SkipNewlines()
+			c.Consumes = append(c.Consumes, g.parseListBlock(ctx)...)
+		case ctx.CheckKeyword("produces"):
+			ctx.Advance()
+			ctx.SkipLine()
+			ctx.SkipNewlines()
+			c.Produces = append(c.Produces, g.parseListBlock(ctx)...)
+		case ctx.CheckKeyword("guarantees"):
+			ctx.Advance()
+			ctx.SkipLine()
+			ctx.SkipNewlines()
+			c.Guarantees = append(c.Guarantees, g.parseListBlock(ctx)...)
+		default:
+			ctx.AddError(fmt.Sprintf("unexpected directive %q inside contracts", ctx.CurrentToken.Value), ctx.CurrentToken.Span)
+			ctx.SkipLine()
+			ctx.SkipBlock()
+		}
 	}
 
-	return io, nil
+	ctx.Match(lexer.TokenDedent)
+	return c
 }
 
-func (g *PMFGrammar) parseCapability(ctx *ParserContext) (*CapabilityNode, error) {
-	g.expectKeyword(ctx, "capability")
+func (g *PMFGrammar) parseInference(ctx *ParserContext) *InferenceNode {
+	span := ctx.CurrentToken.Span
+	ctx.Advance() // consume inference
+	ctx.SkipLine()
+	ctx.SkipNewlines()
 
-	capability := &CapabilityNode{
-		Span: ctx.CurrentToken.Span,
+	inf := &InferenceNode{
+		NodeSpan: span,
+		Settings: make(map[string]string),
+	}
+	if !ctx.Match(lexer.TokenIndent) {
+		return inf
 	}
 
-	// Capability name
-	capability.Name = ctx.CurrentToken.Value
-	ctx.CurrentToken = ctx.PeekToken
-	ctx.PeekToken = ctx.Lexer.NextToken()
+	for !ctx.Check(lexer.TokenDedent) && !ctx.Check(lexer.TokenEOF) {
+		ctx.SkipNewlines()
+		if ctx.Check(lexer.TokenDedent) || ctx.Check(lexer.TokenEOF) {
+			break
+		}
+		if ctx.CheckKeyword("profile") {
+			ctx.Advance()
+			inf.Profile, _ = ctx.ReadWord()
+			ctx.SkipLine()
+			ctx.SkipNewlines()
+			if ctx.Match(lexer.TokenIndent) {
+				for !ctx.Check(lexer.TokenDedent) && !ctx.Check(lexer.TokenEOF) {
+					ctx.SkipNewlines()
+					if ctx.Check(lexer.TokenDedent) || ctx.Check(lexer.TokenEOF) {
+						break
+					}
+					k, _ := ctx.ReadWord()
+					v, _ := ctx.ReadLineText()
+					ctx.ConsumeEndOfLine()
+					if k != "" {
+						inf.Settings[k] = v
+					}
+				}
+				ctx.Match(lexer.TokenDedent)
+			}
+		} else {
+			k, _ := ctx.ReadWord()
+			v, _ := ctx.ReadLineText()
+			ctx.ConsumeEndOfLine()
+			if k != "" {
+				inf.Settings[k] = v
+			}
+		}
+	}
 
-	return capability, nil
+	ctx.Match(lexer.TokenDedent)
+	return inf
 }
 
-func (g *PMFGrammar) isSectionStart(ctx *ParserContext) bool {
-	return g.checkKeyword(ctx, "version") || g.checkKeyword(ctx, "author") ||
-		g.checkKeyword(ctx, "description") || g.checkKeyword(ctx, "input") ||
-		g.checkKeyword(ctx, "output") || g.checkKeyword(ctx, "capability")
+func (g *PMFGrammar) parseListBlock(ctx *ParserContext) []string {
+	var items []string
+	if !ctx.Match(lexer.TokenIndent) {
+		return items
+	}
+	for !ctx.Check(lexer.TokenDedent) && !ctx.Check(lexer.TokenEOF) {
+		ctx.SkipNewlines()
+		if ctx.Check(lexer.TokenDedent) || ctx.Check(lexer.TokenEOF) {
+			break
+		}
+		line, _ := ctx.ReadLineText()
+		ctx.ConsumeEndOfLine()
+		line = strings.TrimSpace(strings.TrimPrefix(line, "-"))
+		if line != "" {
+			items = append(items, line)
+		}
+	}
+	ctx.Match(lexer.TokenDedent)
+	return items
 }
 
 // Node implementations for PMF
 
 type ProcessorManifestNode struct {
 	Name         string
+	APIVersion   string
 	Version      *VersionNode
 	Author       *AuthorNode
 	Description  *DescriptionNode
+	Dependencies []string
 	Inputs       []*InputOutputNode
 	Outputs      []*InputOutputNode
 	Capabilities []*CapabilityNode
-	Span         lexer.Span
+	Contracts    *ContractsNode
+	Inference    *InferenceNode
+	NodeSpan     lexer.Span
 }
 
-func (n *ProcessorManifestNode) Type() NodeType { return NodeType("ProcessorManifest") }
-func (n *ProcessorManifestNode) Span() lexer.Span { return n.Span }
+func (n *ProcessorManifestNode) Type() NodeType   { return NodeType("ProcessorManifest") }
+func (n *ProcessorManifestNode) Span() lexer.Span { return n.NodeSpan }
 func (n *ProcessorManifestNode) Children() []Node {
 	var children []Node
 	if n.Version != nil {
@@ -317,42 +369,48 @@ func (n *ProcessorManifestNode) Children() []Node {
 	for _, cap := range n.Capabilities {
 		children = append(children, cap)
 	}
+	if n.Contracts != nil {
+		children = append(children, n.Contracts)
+	}
+	if n.Inference != nil {
+		children = append(children, n.Inference)
+	}
 	return children
 }
 
 type VersionNode struct {
-	Value string
-	Span  lexer.Span
+	Value    string
+	NodeSpan lexer.Span
 }
 
-func (n *VersionNode) Type() NodeType { return NodeType("Version") }
-func (n *VersionNode) Span() lexer.Span { return n.Span }
+func (n *VersionNode) Type() NodeType   { return NodeType("Version") }
+func (n *VersionNode) Span() lexer.Span { return n.NodeSpan }
 func (n *VersionNode) Children() []Node { return nil }
 
 type AuthorNode struct {
-	Name string
-	Span lexer.Span
+	Name     string
+	NodeSpan lexer.Span
 }
 
-func (n *AuthorNode) Type() NodeType { return NodeType("Author") }
-func (n *AuthorNode) Span() lexer.Span { return n.Span }
+func (n *AuthorNode) Type() NodeType   { return NodeType("Author") }
+func (n *AuthorNode) Span() lexer.Span { return n.NodeSpan }
 func (n *AuthorNode) Children() []Node { return nil }
 
 type DescriptionNode struct {
-	Text string
-	Span lexer.Span
+	Text     string
+	NodeSpan lexer.Span
 }
 
-func (n *DescriptionNode) Type() NodeType { return NodeType("Description") }
-func (n *DescriptionNode) Span() lexer.Span { return n.Span }
+func (n *DescriptionNode) Type() NodeType   { return NodeType("Description") }
+func (n *DescriptionNode) Span() lexer.Span { return n.NodeSpan }
 func (n *DescriptionNode) Children() []Node { return nil }
 
 type InputOutputNode struct {
 	Name     string
-	Type     string
+	DataType string
 	Required bool
 	IsInput  bool
-	Span     lexer.Span
+	NodeSpan lexer.Span
 }
 
 func (n *InputOutputNode) Type() NodeType {
@@ -361,14 +419,35 @@ func (n *InputOutputNode) Type() NodeType {
 	}
 	return NodeType("Output")
 }
-func (n *InputOutputNode) Span() lexer.Span { return n.Span }
+func (n *InputOutputNode) Span() lexer.Span { return n.NodeSpan }
 func (n *InputOutputNode) Children() []Node { return nil }
 
 type CapabilityNode struct {
-	Name string
-	Span lexer.Span
+	Name     string
+	NodeSpan lexer.Span
 }
 
-func (n *CapabilityNode) Type() NodeType { return NodeType("Capability") }
-func (n *CapabilityNode) Span() lexer.Span { return n.Span }
+func (n *CapabilityNode) Type() NodeType   { return NodeType("Capability") }
+func (n *CapabilityNode) Span() lexer.Span { return n.NodeSpan }
 func (n *CapabilityNode) Children() []Node { return nil }
+
+type ContractsNode struct {
+	Consumes   []string
+	Produces   []string
+	Guarantees []string
+	NodeSpan   lexer.Span
+}
+
+func (n *ContractsNode) Type() NodeType   { return NodeType("Contracts") }
+func (n *ContractsNode) Span() lexer.Span { return n.NodeSpan }
+func (n *ContractsNode) Children() []Node { return nil }
+
+type InferenceNode struct {
+	Profile  string
+	Settings map[string]string
+	NodeSpan lexer.Span
+}
+
+func (n *InferenceNode) Type() NodeType   { return NodeType("Inference") }
+func (n *InferenceNode) Span() lexer.Span { return n.NodeSpan }
+func (n *InferenceNode) Children() []Node { return nil }

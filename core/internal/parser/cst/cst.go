@@ -1,6 +1,8 @@
 package cst
 
 import (
+	"fmt"
+
 	"github.com/omardelahoz/fenix-ai-sdlc/core/internal/parser/lexer"
 )
 
@@ -48,29 +50,29 @@ const (
 // Red nodes provide absolute Span, Parent pointers, and navigation for the IDE.
 // They are created on-demand and should not be cached.
 type RedNode struct {
-	Green   *GreenNode
-	Parent  *RedNode
-	Span    lexer.Span
-	Index   int // Index in parent's children
+	Green  *GreenNode
+	parent *RedNode
+	Span   lexer.Span
+	Index  int // Index in parent's children
 }
 
 // IsRoot returns true if this RedNode has no parent.
 func (n *RedNode) IsRoot() bool {
-	return n.Parent == nil
+	return n.parent == nil
 }
 
 // Parent returns the parent RedNode.
 func (n *RedNode) Parent() *RedNode {
-	return n.Parent
+	return n.parent
 }
 
 // Children returns the children as RedNodes.
 func (n *RedNode) Children() []*RedNode {
 	children := make([]*RedNode, len(n.Green.Children))
-	for i, child := range n.Green.Children {
+	for i := range n.Green.Children {
 		children[i] = &RedNode{
-			Green:  &child,
-			Parent: n,
+			Green:  &n.Green.Children[i],
+			parent: n,
 			Index:  i,
 		}
 	}
@@ -84,7 +86,7 @@ func (n *RedNode) ChildAt(index int) *RedNode {
 	}
 	return &RedNode{
 		Green:  &n.Green.Children[index],
-		Parent: n,
+		parent: n,
 		Index:  index,
 	}
 }
@@ -107,18 +109,18 @@ func (n *RedNode) LastChild() *RedNode {
 
 // NextSibling returns the next sibling as a RedNode.
 func (n *RedNode) NextSibling() *RedNode {
-	if n.Parent == nil || n.Index >= len(n.Parent.Green.Children)-1 {
+	if n.parent == nil || n.Index >= len(n.parent.Green.Children)-1 {
 		return nil
 	}
-	return n.Parent.ChildAt(n.Index + 1)
+	return n.parent.ChildAt(n.Index + 1)
 }
 
 // PreviousSibling returns the previous sibling as a RedNode.
 func (n *RedNode) PreviousSibling() *RedNode {
-	if n.Parent == nil || n.Index <= 0 {
+	if n.parent == nil || n.Index <= 0 {
 		return nil
 	}
- return n.Parent.ChildAt(n.Index - 1)
+	return n.parent.ChildAt(n.Index - 1)
 }
 
 // Trivia represents trivia (whitespace, comments) in the source.
@@ -274,7 +276,5 @@ func (p *NodePool) GetOrCreate(node GreenNode) *GreenNode {
 
 // hashNode creates a hash key for a Green node.
 func (p *NodePool) hashNode(node GreenNode) string {
-	// Simple hash implementation
-	// In production, this would use a more sophisticated hashing
-	return string(node.Kind) + node.Value + string(rune(len(node.Children)))
+	return fmt.Sprintf("%d:%s:%d", node.Kind, node.Value, len(node.Children))
 }

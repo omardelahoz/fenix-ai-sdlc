@@ -56,8 +56,8 @@ func NewMemoryManagerWithConfig(config *MemoryManagerConfig) *MemoryManagerImpl 
 // Resolve resolves memory references in an ExecutionSnapshot.
 // This is L0 cache - the fastest cache level for AST nodes.
 func (m *MemoryManagerImpl) Resolve(ctx context.Context, snapshot *contracts.ExecutionSnapshot) ([]string, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	resolved := make([]string, 0, len(snapshot.MemoryReferences))
 
@@ -148,8 +148,8 @@ func (m *MemoryManagerImpl) InvalidateASTNode(nodeID string) error {
 
 // Get retrieves a cached snapshot.
 func (m *MemoryManagerImpl) Get(ctx context.Context, snapshotID string) (*contracts.ExecutionSnapshot, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	snapshot, exists := m.snapshots[snapshotID]
 	if !exists {
@@ -170,7 +170,7 @@ func (m *MemoryManagerImpl) Cleanup(ctx context.Context) error {
 	expired := make([]string, 0)
 
 	// Check snapshots for expiration
-	for id, snapshot := range m.snapshots {
+	for _, snapshot := range m.snapshots {
 		// In a real implementation, snapshots would have creation timestamps
 		// For now, we'll skip TTL-based expiration
 		_ = snapshot

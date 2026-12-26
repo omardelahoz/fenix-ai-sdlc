@@ -2,13 +2,19 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
-	"github.com/omardelahoz/fenix-ai-sdlc/core/internal/kernel"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/contracts"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/kernel"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/parser"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/runtime"
 )
 
 func main() {
@@ -26,7 +32,13 @@ func main() {
 		handleExecute()
 	case "status":
 		handleStatus()
-	case "help":
+	case "validate":
+		handleValidate(os.Args[2:])
+	case "build":
+		handleBuild(os.Args[2:])
+	case "run":
+		handleRun(os.Args[2:])
+	case "help", "-h", "--help":
 		printUsage()
 	default:
 		fmt.Printf("Unknown command: %s\n\n", command)
@@ -42,15 +54,19 @@ func printUsage() {
 	fmt.Println("  fenix <command> [options]")
 	fmt.Println()
 	fmt.Println("Commands:")
-	fmt.Println("  init     Initialize the Fénix Kernel")
-	fmt.Println("  execute  Execute a task")
-	fmt.Println("  status   Show kernel status")
-	fmt.Println("  help     Show this help message")
+	fmt.Println("  init                Initialize the Fénix Kernel")
+	fmt.Println("  execute             Execute a sample task")
+	fmt.Println("  status              Show kernel status")
+	fmt.Println("  validate <paths...> Validate .fdl, .wdl, and .pmf files or directories")
+	fmt.Println("  build <file.fdl>    Compile an FDL file into a SPEC-110 EngineeringIR artifact")
+	fmt.Println("  run <file.fdl>      Run the end-to-end pipeline (FDL -> IR -> Kernel -> Architecture)")
+	fmt.Println("  help                Show this help message")
 	fmt.Println()
 	fmt.Println("Examples:")
-	fmt.Println("  fenix init")
-	fmt.Println("  fenix execute")
-	fmt.Println("  fenix status")
+	fmt.Println("  fenix validate fenix-examples/")
+	fmt.Println("  fenix build fenix-examples/fdl/todo-app.fdl")
+	fmt.Println("  fenix run fenix-examples/fdl/todo-app.fdl --provider dry-run")
+	fmt.Println("  fenix run fenix-examples/fdl/todo-app.fdl --provider ollama --model llama3.1")
 }
 
 func handleInit() {
@@ -167,4 +183,190 @@ func handleStatus() {
 
 	fmt.Printf("  State: %s\n", k.State())
 	fmt.Printf("  Active Handles: %d\n", len(k.ListHandles()))
+}
+
+func handleValidate(args []string) {
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, "Usage: fenix validate <file-or-dir> [more paths...]")
+		os.Exit(1)
+	}
+
+	var files []string
+	for _, arg := range args {
+		info, err := os.Stat(arg)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "✗ %s: %v\n", arg, err)
+			os.Exit(1)
+		}
+		if info.IsDir() {
+			err = filepath.WalkDir(arg, func(path string, d fs.DirEntry, walkErr error) error {
+				if walkErr != nil {
+					return walkErr
+				}
+				if d.IsDir() {
+					return nil
+				}
+				ext := strings.ToLower(filepath.Ext(path))
+				if ext == ".fdl" || ext == ".wdl" || ext == ".pmf" {
+					files = append(files, path)
+				}
+				return nil
+			})
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "✗ %s: %v\n", arg, err)
+				os.Exit(1)
+			}
+		} else {
+			files = append(files, arg)
+		}
+	}
+
+	if len(files) == 0 {
+		fmt.Fprintln(os.Stderr, "No .fdl, .wdl, or .pmf files found.")
+		os.Exit(1)
+	}
+
+	failed := 0
+	for _, file := range files {
+		res, err := parser.ValidateFile(file)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "✗ %s: %v\n", file, err)
+			failed++
+			continue
+		}
+
+		if res.HasErrors() {
+			fmt.Printf("✗ %s (%s)\n", file, res.Language)
+			for _, d := range res.Diagnostics {
+				fmt.Printf("    %s\n", d.String())
+			}
+			failed++
+		} else {
+			fmt.Printf("✓ %s (%s) — %s\n", file, res.Language, res.Summary)
+			for _, d := range res.Diagnostics {
+				fmt.Printf("    %s\n", d.String())
+			}
+		}
+	}
+
+	fmt.Printf("\nValidated %d file(s): %d passed, %d failed\n", len(files), len(files)-failed, failed)
+	if failed > 0 {
+		os.Exit(1)
+	}
+}
+
+func handleBuild(args []string) {
+	fs := flag.NewFlagSet("build", flag.ExitOnError)
+	outDir := fs.String("out", filepath.Join("_fenix", "artifacts"), "Output directory for generated artifacts")
+
+	// Allow positional file before or after flags
+	filePath, flagArgs := extractPositionalArg(args)
+	_ = fs.Parse(flagArgs)
+	if filePath == "" && fs.NArg() > 0 {
+		filePath = fs.Arg(0)
+	}
+	if filePath == "" {
+		fmt.Fprintln(os.Stderr, "Usage: fenix build <file.fdl> [--out <dir>]")
+		os.Exit(1)
+	}
+
+	res, err := runtime.RunBuild(filePath, *outDir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "✗ Build failed: %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Printf("✓ Compiled %s — %s\n", filePath, res.ValidationSummary)
+	fmt.Printf("  Artifact ID:   %s\n", res.Artifact.ID)
+	fmt.Printf("  Artifact Hash: %s\n", res.Artifact.Metadata.Hash)
+	fmt.Printf("  Dependencies:  %d graph edges\n", len(res.EngineeringIR.Dependencies))
+	fmt.Printf("  Output:        %s\n", res.ArtifactPath)
+}
+
+func handleRun(args []string) {
+	fs := flag.NewFlagSet("run", flag.ExitOnError)
+	outDir := fs.String("out", filepath.Join("_fenix", "artifacts"), "Output directory for generated artifacts")
+	providerName := fs.String("provider", "dry-run", "AI provider: dry-run, ollama, claude")
+	model := fs.String("model", "", "Model name (optional, uses provider default)")
+
+	filePath, flagArgs := extractPositionalArg(args)
+	_ = fs.Parse(flagArgs)
+	if filePath == "" && fs.NArg() > 0 {
+		filePath = fs.Arg(0)
+	}
+	if filePath == "" {
+		fmt.Fprintln(os.Stderr, "Usage: fenix run <file.fdl> [--provider dry-run|ollama|claude] [--model <name>] [--out <dir>]")
+		os.Exit(1)
+	}
+
+	provider, err := resolveProvider(*providerName, *model)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "✗ Provider configuration error: %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Printf("Running Fénix pipeline on %s (provider: %s)...\n", filePath, provider.ProviderName())
+	res, err := runtime.RunPipeline(context.Background(), filePath, *outDir, provider)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "✗ Pipeline failed: %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Printf("✓ Pipeline completed (%s)\n", res.Build.ValidationSummary)
+	fmt.Printf("  Kernel Handle:   %s [%s] (%v)\n", res.Handle.PackageID, res.Handle.Status, res.Handle.Duration)
+	fmt.Printf("  EngineeringIR:   %s (%s)\n", res.Build.Artifact.ID, res.Build.ArtifactPath)
+	fmt.Printf("  ArchitectureIR:  %s (%s)\n", res.ArchitectureArtifact.ID, res.ArchitectureJSONPath)
+	fmt.Printf("  Blueprint MD:    %s\n", res.BlueprintMDPath)
+}
+
+func resolveProvider(name, model string) (contracts.AIProvider, error) {
+	switch strings.ToLower(name) {
+	case "", "dry-run":
+		return runtime.NewDryRunProvider(), nil
+	case "ollama":
+		host := os.Getenv("OLLAMA_HOST")
+		if host == "" {
+			host = "localhost:11434"
+		}
+		if model == "" {
+			model = "codellama:13b"
+		}
+		factory := kernel.NewProviderFactory()
+		return factory.CreateProvider("ollama", &contracts.OllamaConfig{
+			ProviderConfig: contracts.ProviderConfig{
+				Model:       model,
+				MaxTokens:   4096,
+				Temperature: 0.2,
+				Timeout:     120,
+			},
+			Host: host,
+		})
+	case "claude":
+		apiKey := os.Getenv("ANTHROPIC_API_KEY")
+		if apiKey == "" {
+			return nil, fmt.Errorf("ANTHROPIC_API_KEY environment variable is required for claude provider")
+		}
+		if model == "" {
+			model = "claude-3-5-sonnet-20241022"
+		}
+		factory := kernel.NewProviderFactory()
+		return factory.CreateProvider("claude", &contracts.ClaudeConfig{
+			ProviderConfig: contracts.ProviderConfig{
+				APIKey:      apiKey,
+				Model:       model,
+				MaxTokens:   4096,
+				Temperature: 0.2,
+				Timeout:     90,
+			},
+		})
+	default:
+		return nil, fmt.Errorf("unsupported provider %q (supported: dry-run, ollama, claude)", name)
+	}
+}
+
+func extractPositionalArg(args []string) (string, []string) {
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		return args[0], args[1:]
+	}
+	return "", args
 }

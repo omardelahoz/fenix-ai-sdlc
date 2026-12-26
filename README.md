@@ -210,7 +210,18 @@ We welcome contributions! Please read the [DEVELOPER_GUIDE.md](DEVELOPER_GUIDE.m
 
 ### Current Focus
 
-According to the roadmap, we're prioritizing **Phase 1: Kernel Foundation (SPEC-000)**. See [ROADMAP.md](ROADMAP.md) for details on how to contribute.
+- **Phase 1 (Kernel Foundation):** Stabilized, compiling, and passing unit/concurrency tests (`core/pkg/contracts`, `core/internal/kernel`, `core/pkg/kernel`).
+- **Phase 2 (Language System - In Progress):** Indentation-aware Lexer, FDL/WDL/PMF grammars, semantic validation (including WDL DAG cycle detection), and golden tests over `fenix-examples/` are operational.
+- **Next Milestone:** Canonical Language IR + First End-to-End Vertical Slice (`FDL → IR → Processor → Kernel + AIProvider`).
+
+Quick verification from the repository root:
+
+```bash
+go test ./...
+go run ./cmd/fenix validate fenix-examples
+```
+
+See [ROADMAP.md](ROADMAP.md) for full details on current progress and how to contribute.
 
 ---
 

@@ -231,7 +231,7 @@ func TestExecutionManagerImpl_Cleanup(t *testing.T) {
 	}
 
 	// Cleanup should remove completed handles
-	err = mgr.Cleanup(ctx)
+	err := mgr.Cleanup(ctx)
 	if err != nil {
 		t.Fatalf("Cleanup failed: %v", err)
 	}

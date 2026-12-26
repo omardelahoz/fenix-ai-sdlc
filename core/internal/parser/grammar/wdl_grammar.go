@@ -1,6 +1,8 @@
 package grammar
 
 import (
+	"fmt"
+
 	"github.com/omardelahoz/fenix-ai-sdlc/core/internal/parser/lexer"
 )
 
@@ -19,43 +21,66 @@ func (g *WDLGrammar) Name() string {
 
 // ParseRoot parses the root of a WDL document.
 func (g *WDLGrammar) ParseRoot(ctx *ParserContext) (Node, error) {
+	ctx.SkipNewlines()
+
+	if ctx.Check(lexer.TokenError) {
+		ctx.AddError(ctx.CurrentToken.Value, ctx.CurrentToken.Span)
+		return nil, ctx.Errors[0]
+	}
+
 	// WDL document starts with "workflow <name>"
-	if !g.expectKeyword(ctx, "workflow") {
+	if !ctx.ExpectKeyword("workflow") {
 		return nil, ctx.Errors[0]
 	}
 
-	// Workflow name
-	if !g.expect(ctx, lexer.TokenIdentifier) {
-		return nil, ctx.Errors[0]
+	workflowName, workflowSpan := ctx.ReadWord()
+	if workflowName == "" {
+		ctx.AddError("expected workflow name after 'workflow'", workflowSpan)
+		return nil, ctx.Errors[len(ctx.Errors)-1]
 	}
+	ctx.SkipLine()
+	ctx.SkipNewlines()
 
-	// Create document node
 	doc := &WorkflowDocumentNode{
-		WorkflowName: ctx.CurrentToken.Value,
-		Span:         ctx.CurrentToken.Span,
+		WorkflowName: workflowName,
+		NodeSpan:     workflowSpan,
 	}
 
-	// Parse workflow triggers
-	for g.checkKeyword(ctx, "on") {
-		trigger, err := g.parseTrigger(ctx)
-		if err != nil {
-			return nil, err
+	// Support both flat top-level declarations (SPEC-104) and indented-under-workflow style.
+	indentedBody := ctx.Match(lexer.TokenIndent)
+
+	for !ctx.Check(lexer.TokenEOF) {
+		ctx.SkipNewlines()
+		if ctx.Check(lexer.TokenEOF) {
+			break
 		}
-		doc.Triggers = append(doc.Triggers, trigger)
-	}
+		if indentedBody && ctx.Check(lexer.TokenDedent) {
+			ctx.Advance()
+			break
+		}
+		if ctx.Check(lexer.TokenError) {
+			ctx.AddError(ctx.CurrentToken.Value, ctx.CurrentToken.Span)
+			ctx.Advance()
+			continue
+		}
 
-	// Parse pipelines
-	for !g.check(ctx, lexer.TokenEOF) {
-		if g.checkKeyword(ctx, "pipeline") {
+		switch {
+		case ctx.CheckKeyword("on"):
+			trigger, err := g.parseTrigger(ctx)
+			if err != nil {
+				return nil, err
+			}
+			doc.Triggers = append(doc.Triggers, trigger)
+		case ctx.CheckKeyword("pipeline"):
 			pipeline, err := g.parsePipeline(ctx)
 			if err != nil {
 				return nil, err
 			}
 			doc.Pipelines = append(doc.Pipelines, pipeline)
-		} else {
-			// Skip unknown tokens
-			ctx.CurrentToken = ctx.PeekToken
-			ctx.PeekToken = ctx.Lexer.NextToken()
+		default:
+			ctx.AddError(fmt.Sprintf("unexpected directive %q in WDL workflow %q", ctx.CurrentToken.Value, workflowName), ctx.CurrentToken.Span)
+			ctx.SkipLine()
+			ctx.SkipBlock()
 		}
 	}
 
@@ -65,8 +90,8 @@ func (g *WDLGrammar) ParseRoot(ctx *ParserContext) (Node, error) {
 // IsKeyword returns true if the identifier is a WDL keyword.
 func (g *WDLGrammar) IsKeyword(ident string) bool {
 	switch ident {
-	case "workflow", "on", "pipeline", "stage", "processor",
-		"policy", "depends", "fanout", "strategy", "gate",
+	case "workflow", "on", "pipeline", "stage", "processor", "processors",
+		"policy", "depends", "fanout", "strategy", "minimum", "gate",
 		"timeout", "approvers", "retry", "attempts", "backoff",
 		"resources", "max-workers", "memory", "priority":
 		return true
@@ -88,6 +113,8 @@ func (g *WDLGrammar) GetKeywordType(ident string) lexer.TokenType {
 		return lexer.TokenStage
 	case "processor":
 		return lexer.TokenProcessor
+	case "processors":
+		return lexer.TokenProcessors
 	case "policy":
 		return lexer.TokenPolicy
 	case "depends":
@@ -96,6 +123,8 @@ func (g *WDLGrammar) GetKeywordType(ident string) lexer.TokenType {
 		return lexer.TokenFanout
 	case "strategy":
 		return lexer.TokenStrategy
+	case "minimum":
+		return lexer.TokenMinimum
 	case "gate":
 		return lexer.TokenGate
 	case "timeout":
@@ -107,305 +136,520 @@ func (g *WDLGrammar) GetKeywordType(ident string) lexer.TokenType {
 	}
 }
 
-// Helper methods for parsing WDL structures
-
-func (g *WDLGrammar) expectKeyword(ctx *ParserContext, keyword string) bool {
-	if ctx.CurrentToken.Type == lexer.TokenKeyword && ctx.CurrentToken.Value == keyword {
-		ctx.CurrentToken = ctx.PeekToken
-		ctx.PeekToken = ctx.Lexer.NextToken()
-		return true
-	}
-	ctx.Errors = append(ctx.Errors, ParseError{
-		Message: "expected keyword '" + keyword + "'",
-		Span:    ctx.CurrentToken.Span,
-	})
-	return false
-}
-
-func (g *WDLGrammar) expect(ctx *ParserContext, tokenType lexer.TokenType) bool {
-	if ctx.CurrentToken.Type == tokenType {
-		ctx.CurrentToken = ctx.PeekToken
-		ctx.PeekToken = ctx.Lexer.NextToken()
-		return true
-	}
-	ctx.Errors = append(ctx.Errors, ParseError{
-		Message: "expected " + tokenType.String(),
-		Span:    ctx.CurrentToken.Span,
-	})
-	return false
-}
-
-func (g *WDLGrammar) check(ctx *ParserContext, tokenType lexer.TokenType) bool {
-	return ctx.CurrentToken.Type == tokenType
-}
-
-func (g *WDLGrammar) checkKeyword(ctx *ParserContext, keyword string) bool {
-	return ctx.CurrentToken.Type == lexer.TokenKeyword && ctx.CurrentToken.Value == keyword
-}
-
 func (g *WDLGrammar) parseTrigger(ctx *ParserContext) (*TriggerNode, error) {
-	g.expectKeyword(ctx, "on")
+	span := ctx.CurrentToken.Span
+	ctx.ExpectKeyword("on")
+
+	eventName, eventSpan := ctx.ReadWord()
+	if eventName == "" {
+		ctx.AddError("expected event name after 'on'", eventSpan)
+	}
+	ctx.SkipLine()
+	ctx.SkipNewlines()
 
 	trigger := &TriggerNode{
-		Span: ctx.CurrentToken.Span,
+		EventName: eventName,
+		NodeSpan:  span,
 	}
 
-	// Event name
-	trigger.EventName = ctx.CurrentToken.Value
-	ctx.CurrentToken = ctx.PeekToken
-	ctx.PeekToken = ctx.Lexer.NextToken()
-
-	// Pipeline reference
-	if g.checkKeyword(ctx, "pipeline") {
-		g.expectKeyword(ctx, "pipeline")
-		trigger.PipelineName = ctx.CurrentToken.Value
-		ctx.CurrentToken = ctx.PeekToken
-		ctx.PeekToken = ctx.Lexer.NextToken()
+	if ctx.Match(lexer.TokenIndent) {
+		for !ctx.Check(lexer.TokenDedent) && !ctx.Check(lexer.TokenEOF) {
+			ctx.SkipNewlines()
+			if ctx.Check(lexer.TokenDedent) || ctx.Check(lexer.TokenEOF) {
+				break
+			}
+			if ctx.CheckKeyword("pipeline") {
+				ctx.Advance()
+				pipelineName, pSpan := ctx.ReadWord()
+				if pipelineName == "" {
+					ctx.AddError("expected pipeline name in trigger", pSpan)
+				}
+				trigger.PipelineName = pipelineName
+				ctx.SkipLine()
+			} else {
+				ctx.AddError(fmt.Sprintf("unexpected directive %q inside 'on %s'", ctx.CurrentToken.Value, eventName), ctx.CurrentToken.Span)
+				ctx.SkipLine()
+				ctx.SkipBlock()
+			}
+		}
+		ctx.Match(lexer.TokenDedent)
 	}
 
 	return trigger, nil
 }
 
 func (g *WDLGrammar) parsePipeline(ctx *ParserContext) (*PipelineNode, error) {
-	g.expectKeyword(ctx, "pipeline")
+	span := ctx.CurrentToken.Span
+	ctx.ExpectKeyword("pipeline")
+
+	name, nameSpan := ctx.ReadWord()
+	if name == "" {
+		ctx.AddError("expected pipeline name after 'pipeline'", nameSpan)
+	}
+	ctx.SkipLine()
+	ctx.SkipNewlines()
 
 	pipeline := &PipelineNode{
-		Span: ctx.CurrentToken.Span,
+		Name:     name,
+		NodeSpan: span,
 	}
 
-	// Pipeline name
-	pipeline.Name = ctx.CurrentToken.Value
-	ctx.CurrentToken = ctx.PeekToken
-	ctx.PeekToken = ctx.Lexer.NextToken()
+	// Support both indented stages under pipeline and top-level stages following pipeline.
+	indentedStages := ctx.Match(lexer.TokenIndent)
 
-	// Parse stages
-	for g.checkKeyword(ctx, "stage") {
-		stage, err := g.parseStage(ctx)
-		if err != nil {
-			return nil, err
+	for !ctx.Check(lexer.TokenEOF) {
+		ctx.SkipNewlines()
+		if ctx.Check(lexer.TokenEOF) {
+			break
 		}
-		pipeline.Stages = append(pipeline.Stages, stage)
+		if indentedStages && ctx.Check(lexer.TokenDedent) {
+			ctx.Advance()
+			break
+		}
+		if !indentedStages && (ctx.Check(lexer.TokenDedent) || ctx.CheckKeyword("pipeline") || ctx.CheckKeyword("on")) {
+			break
+		}
+		if ctx.CheckKeyword("stage") {
+			stage, err := g.parseStage(ctx)
+			if err != nil {
+				return nil, err
+			}
+			pipeline.Stages = append(pipeline.Stages, stage)
+		} else {
+			if !indentedStages {
+				break
+			}
+			ctx.AddError(fmt.Sprintf("expected 'stage' inside pipeline %q, got %q", name, ctx.CurrentToken.Value), ctx.CurrentToken.Span)
+			ctx.SkipLine()
+			ctx.SkipBlock()
+		}
 	}
 
 	return pipeline, nil
 }
 
 func (g *WDLGrammar) parseStage(ctx *ParserContext) (*StageNode, error) {
-	g.expectKeyword(ctx, "stage")
+	span := ctx.CurrentToken.Span
+	ctx.ExpectKeyword("stage")
+
+	name, nameSpan := ctx.ReadWord()
+	if name == "" {
+		ctx.AddError("expected stage name after 'stage'", nameSpan)
+	}
+	ctx.SkipLine()
+	ctx.SkipNewlines()
 
 	stage := &StageNode{
-		Span: ctx.CurrentToken.Span,
+		Name:     name,
+		NodeSpan: span,
 	}
 
-	// Stage name
-	stage.Name = ctx.CurrentToken.Value
-	ctx.CurrentToken = ctx.PeekToken
-	ctx.PeekToken = ctx.Lexer.NextToken()
+	if !ctx.Match(lexer.TokenIndent) {
+		return stage, nil
+	}
 
-	// Parse processor
-	if g.checkKeyword(ctx, "processor") {
-		processor, err := g.parseProcessor(ctx)
-		if err != nil {
-			return nil, err
+	for !ctx.Check(lexer.TokenDedent) && !ctx.Check(lexer.TokenEOF) {
+		ctx.SkipNewlines()
+		if ctx.Check(lexer.TokenDedent) || ctx.Check(lexer.TokenEOF) {
+			break
 		}
-		stage.Processor = processor
-	}
+		if ctx.Check(lexer.TokenError) {
+			ctx.AddError(ctx.CurrentToken.Value, ctx.CurrentToken.Span)
+			ctx.Advance()
+			continue
+		}
 
-	// Parse dependencies
-	if g.checkKeyword(ctx, "depends") {
-		g.expectKeyword(ctx, "depends")
-		for !g.check(ctx, lexer.TokenEOF) && !g.checkKeyword(ctx, "stage") && !g.checkKeyword(ctx, "processor") {
-			depName := ctx.CurrentToken.Value
-			stage.Dependencies = append(stage.Dependencies, depName)
-			ctx.CurrentToken = ctx.PeekToken
-			ctx.PeekToken = ctx.Lexer.NextToken()
+		switch {
+		case ctx.CheckKeyword("depends"):
+			ctx.Advance()
+			for !ctx.Check(lexer.TokenNewline) && !ctx.Check(lexer.TokenDedent) && !ctx.Check(lexer.TokenEOF) {
+				dep, _ := ctx.ReadWord()
+				if dep != "" {
+					stage.Dependencies = append(stage.Dependencies, dep)
+				}
+				ctx.Match(lexer.TokenComma)
+			}
+			ctx.ConsumeEndOfLine()
+			ctx.SkipNewlines()
+			if ctx.Match(lexer.TokenIndent) {
+				for !ctx.Check(lexer.TokenDedent) && !ctx.Check(lexer.TokenEOF) {
+					ctx.SkipNewlines()
+					if ctx.Check(lexer.TokenDedent) || ctx.Check(lexer.TokenEOF) {
+						break
+					}
+					dep, _ := ctx.ReadWord()
+					if dep != "" {
+						stage.Dependencies = append(stage.Dependencies, dep)
+					}
+					ctx.SkipLine()
+				}
+				ctx.Match(lexer.TokenDedent)
+			}
+		case ctx.CheckKeyword("processor"):
+			processor, err := g.parseProcessor(ctx)
+			if err != nil {
+				return nil, err
+			}
+			stage.Processor = processor
+		case ctx.CheckKeyword("fanout"):
+			fanout, err := g.parseFanout(ctx)
+			if err != nil {
+				return nil, err
+			}
+			stage.Fanout = fanout
+		case ctx.CheckKeyword("gate"):
+			gate, err := g.parseGate(ctx)
+			if err != nil {
+				return nil, err
+			}
+			stage.Gate = gate
+		default:
+			ctx.AddError(fmt.Sprintf("unexpected directive %q inside stage %q", ctx.CurrentToken.Value, name), ctx.CurrentToken.Span)
+			ctx.SkipLine()
+			ctx.SkipBlock()
 		}
 	}
 
-	// Parse fanout
-	if g.checkKeyword(ctx, "fanout") {
-		fanout, err := g.parseFanout(ctx)
-		if err != nil {
-			return nil, err
-		}
-		stage.Fanout = fanout
-	}
-
-	// Parse gate
-	if g.checkKeyword(ctx, "gate") {
-		gate, err := g.parseGate(ctx)
-		if err != nil {
-			return nil, err
-		}
-		stage.Gate = gate
-	}
-
+	ctx.Match(lexer.TokenDedent)
 	return stage, nil
 }
 
 func (g *WDLGrammar) parseProcessor(ctx *ParserContext) (*ProcessorNode, error) {
-	g.expectKeyword(ctx, "processor")
+	span := ctx.CurrentToken.Span
+	ctx.ExpectKeyword("processor")
 
+	name, nameSpan := ctx.ReadWord()
+	if name == "" {
+		ctx.AddError("expected processor name after 'processor'", nameSpan)
+	}
+	ctx.SkipLine()
+	ctx.SkipNewlines()
+
+	return g.parseProcessorBody(ctx, name, span)
+}
+
+func (g *WDLGrammar) parseProcessorBody(ctx *ParserContext, name string, span lexer.Span) (*ProcessorNode, error) {
 	processor := &ProcessorNode{
-		Span: ctx.CurrentToken.Span,
+		Name:     name,
+		NodeSpan: span,
 	}
 
-	// Processor name
-	processor.Name = ctx.CurrentToken.Value
-	ctx.CurrentToken = ctx.PeekToken
-	ctx.PeekToken = ctx.Lexer.NextToken()
+	if !ctx.Match(lexer.TokenIndent) {
+		return processor, nil
+	}
 
-	// Parse policy
-	if g.checkKeyword(ctx, "policy") {
-		policy, err := g.parsePolicy(ctx)
-		if err != nil {
-			return nil, err
+	for !ctx.Check(lexer.TokenDedent) && !ctx.Check(lexer.TokenEOF) {
+		ctx.SkipNewlines()
+		if ctx.Check(lexer.TokenDedent) || ctx.Check(lexer.TokenEOF) {
+			break
 		}
-		processor.Policy = policy
+		if ctx.Check(lexer.TokenError) {
+			ctx.AddError(ctx.CurrentToken.Value, ctx.CurrentToken.Span)
+			ctx.Advance()
+			continue
+		}
+
+		switch {
+		case ctx.CheckKeyword("policy"):
+			policy, err := g.parsePolicy(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if processor.Policy == nil {
+				processor.Policy = policy
+			} else {
+				if policy.Retry != nil {
+					processor.Policy.Retry = policy.Retry
+				}
+				if policy.Resources != nil {
+					processor.Policy.Resources = policy.Resources
+				}
+			}
+		case ctx.CheckKeyword("resources"):
+			resources, err := g.parseResources(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if processor.Policy == nil {
+				processor.Policy = &PolicyNode{NodeSpan: resources.NodeSpan}
+			}
+			processor.Policy.Resources = resources
+		default:
+			ctx.AddError(fmt.Sprintf("unexpected directive %q inside processor %q", ctx.CurrentToken.Value, name), ctx.CurrentToken.Span)
+			ctx.SkipLine()
+			ctx.SkipBlock()
+		}
 	}
 
+	ctx.Match(lexer.TokenDedent)
 	return processor, nil
 }
 
 func (g *WDLGrammar) parsePolicy(ctx *ParserContext) (*PolicyNode, error) {
-	g.expectKeyword(ctx, "policy")
+	span := ctx.CurrentToken.Span
+	ctx.ExpectKeyword("policy")
+	ctx.SkipLine()
+	ctx.SkipNewlines()
 
-	policy := &PolicyNode{
-		Span: ctx.CurrentToken.Span,
+	policy := &PolicyNode{NodeSpan: span}
+	if !ctx.Match(lexer.TokenIndent) {
+		return policy, nil
 	}
 
-	// Parse policy blocks
-	for !g.check(ctx, lexer.TokenEOF) && !g.checkKeyword(ctx, "stage") && !g.checkKeyword(ctx, "processor") {
-		if g.checkKeyword(ctx, "retry") {
+	for !ctx.Check(lexer.TokenDedent) && !ctx.Check(lexer.TokenEOF) {
+		ctx.SkipNewlines()
+		if ctx.Check(lexer.TokenDedent) || ctx.Check(lexer.TokenEOF) {
+			break
+		}
+		if ctx.Check(lexer.TokenError) {
+			ctx.AddError(ctx.CurrentToken.Value, ctx.CurrentToken.Span)
+			ctx.Advance()
+			continue
+		}
+
+		switch {
+		case ctx.CheckKeyword("retry"):
 			retry, err := g.parseRetryPolicy(ctx)
 			if err != nil {
 				return nil, err
 			}
 			policy.Retry = retry
-		} else if g.checkKeyword(ctx, "resources") {
+		case ctx.CheckKeyword("resources"):
 			resources, err := g.parseResources(ctx)
 			if err != nil {
 				return nil, err
 			}
 			policy.Resources = resources
-		} else {
-			ctx.CurrentToken = ctx.PeekToken
-			ctx.PeekToken = ctx.Lexer.NextToken()
+		default:
+			ctx.AddError(fmt.Sprintf("unexpected directive %q inside policy", ctx.CurrentToken.Value), ctx.CurrentToken.Span)
+			ctx.SkipLine()
+			ctx.SkipBlock()
 		}
 	}
 
+	ctx.Match(lexer.TokenDedent)
 	return policy, nil
 }
 
 func (g *WDLGrammar) parseRetryPolicy(ctx *ParserContext) (*RetryPolicyNode, error) {
-	g.expectKeyword(ctx, "retry")
+	span := ctx.CurrentToken.Span
+	ctx.ExpectKeyword("retry")
+	ctx.SkipLine()
+	ctx.SkipNewlines()
 
-	retry := &RetryPolicyNode{
-		Span: ctx.CurrentToken.Span,
+	retry := &RetryPolicyNode{NodeSpan: span}
+	if !ctx.Match(lexer.TokenIndent) {
+		return retry, nil
 	}
 
-	// Parse retry parameters
-	for !g.check(ctx, lexer.TokenEOF) && !g.checkKeyword(ctx, "resources") && !g.checkKeyword(ctx, "stage") {
-		paramName := ctx.CurrentToken.Value
-		ctx.CurrentToken = ctx.PeekToken
-		ctx.PeekToken = ctx.Lexer.NextToken()
-		
-		paramValue := ctx.CurrentToken.Value
-		ctx.CurrentToken = ctx.PeekToken
-		ctx.PeekToken = ctx.Lexer.NextToken()
+	for !ctx.Check(lexer.TokenDedent) && !ctx.Check(lexer.TokenEOF) {
+		ctx.SkipNewlines()
+		if ctx.Check(lexer.TokenDedent) || ctx.Check(lexer.TokenEOF) {
+			break
+		}
+		paramName, pSpan := ctx.ReadWord()
+		paramValue, _ := ctx.ReadWord()
+		ctx.SkipLine()
 
-		if paramName == "attempts" {
+		switch paramName {
+		case "attempts":
 			retry.Attempts = paramValue
-		} else if paramName == "backoff" {
+		case "backoff":
 			retry.Backoff = paramValue
+		case "timeout":
+			retry.Timeout = paramValue
+		default:
+			ctx.AddError(fmt.Sprintf("unknown retry parameter %q", paramName), pSpan)
 		}
 	}
 
+	ctx.Match(lexer.TokenDedent)
 	return retry, nil
 }
 
 func (g *WDLGrammar) parseResources(ctx *ParserContext) (*ResourcesNode, error) {
-	g.expectKeyword(ctx, "resources")
+	span := ctx.CurrentToken.Span
+	ctx.ExpectKeyword("resources")
+	ctx.SkipLine()
+	ctx.SkipNewlines()
 
-	resources := &ResourcesNode{
-		Span: ctx.CurrentToken.Span,
+	resources := &ResourcesNode{NodeSpan: span}
+	if !ctx.Match(lexer.TokenIndent) {
+		return resources, nil
 	}
 
-	// Parse resource parameters
-	for !g.check(ctx, lexer.TokenEOF) && !g.checkKeyword(ctx, "stage") {
-		paramName := ctx.CurrentToken.Value
-		ctx.CurrentToken = ctx.PeekToken
-		ctx.PeekToken = ctx.Lexer.NextToken()
-		
-		paramValue := ctx.CurrentToken.Value
-		ctx.CurrentToken = ctx.PeekToken
-		ctx.Lexer.NextToken()
+	for !ctx.Check(lexer.TokenDedent) && !ctx.Check(lexer.TokenEOF) {
+		ctx.SkipNewlines()
+		if ctx.Check(lexer.TokenDedent) || ctx.Check(lexer.TokenEOF) {
+			break
+		}
+		paramName, pSpan := ctx.ReadWord()
+		paramValue, _ := ctx.ReadWord()
+		ctx.SkipLine()
 
-		if paramName == "max-workers" {
+		switch paramName {
+		case "max-workers":
 			resources.MaxWorkers = paramValue
-		} else if paramName == "memory" {
+		case "memory":
 			resources.Memory = paramValue
-		} else if paramName == "priority" {
+		case "priority":
 			resources.Priority = paramValue
+		default:
+			ctx.AddError(fmt.Sprintf("unknown resource parameter %q", paramName), pSpan)
 		}
 	}
 
+	ctx.Match(lexer.TokenDedent)
 	return resources, nil
 }
 
 func (g *WDLGrammar) parseFanout(ctx *ParserContext) (*FanoutNode, error) {
-	g.expectKeyword(ctx, "fanout")
+	span := ctx.CurrentToken.Span
+	ctx.ExpectKeyword("fanout")
+	ctx.SkipLine()
+	ctx.SkipNewlines()
 
-	fanout := &FanoutNode{
-		Span: ctx.CurrentToken.Span,
+	fanout := &FanoutNode{NodeSpan: span}
+	if !ctx.Match(lexer.TokenIndent) {
+		ctx.AddError("expected indented block after 'fanout'", ctx.CurrentToken.Span)
+		return fanout, nil
 	}
 
-	// Parse strategy
-	if g.checkKeyword(ctx, "strategy") {
-		g.expectKeyword(ctx, "strategy")
-		fanout.Strategy = ctx.CurrentToken.Value
-		ctx.CurrentToken = ctx.PeekToken
-		ctx.PeekToken = ctx.Lexer.NextToken()
-	}
-
-	// Parse processors (simplified)
-	for g.checkKeyword(ctx, "processor") {
-		processor, err := g.parseProcessor(ctx)
-		if err != nil {
-			return nil, err
+	for !ctx.Check(lexer.TokenDedent) && !ctx.Check(lexer.TokenEOF) {
+		ctx.SkipNewlines()
+		if ctx.Check(lexer.TokenDedent) || ctx.Check(lexer.TokenEOF) {
+			break
 		}
-		fanout.Processors = append(fanout.Processors, processor)
+		if ctx.Check(lexer.TokenError) {
+			ctx.AddError(ctx.CurrentToken.Value, ctx.CurrentToken.Span)
+			ctx.Advance()
+			continue
+		}
+
+		switch {
+		case ctx.CheckKeyword("strategy"):
+			ctx.Advance()
+			strategy, sSpan := ctx.ReadWord()
+			if strategy == "" {
+				ctx.AddError("expected strategy value after 'strategy'", sSpan)
+			}
+			fanout.Strategy = strategy
+			ctx.SkipLine()
+		case ctx.CheckKeyword("minimum"):
+			ctx.Advance()
+			minVal, mSpan := ctx.ReadWord()
+			if minVal == "" {
+				ctx.AddError("expected minimum value after 'minimum'", mSpan)
+			}
+			fanout.Minimum = minVal
+			ctx.SkipLine()
+		case ctx.CheckKeyword("processors"):
+			ctx.Advance()
+			ctx.SkipLine()
+			ctx.SkipNewlines()
+			if !ctx.Match(lexer.TokenIndent) {
+				ctx.AddError("expected indented block after 'processors'", ctx.CurrentToken.Span)
+				continue
+			}
+			for !ctx.Check(lexer.TokenDedent) && !ctx.Check(lexer.TokenEOF) {
+				ctx.SkipNewlines()
+				if ctx.Check(lexer.TokenDedent) || ctx.Check(lexer.TokenEOF) {
+					break
+				}
+				pName, pSpan := ctx.ReadWord()
+				ctx.SkipLine()
+				ctx.SkipNewlines()
+				proc, err := g.parseProcessorBody(ctx, pName, pSpan)
+				if err != nil {
+					return nil, err
+				}
+				fanout.Processors = append(fanout.Processors, proc)
+			}
+			ctx.Match(lexer.TokenDedent)
+		case ctx.CheckKeyword("processor"):
+			proc, err := g.parseProcessor(ctx)
+			if err != nil {
+				return nil, err
+			}
+			fanout.Processors = append(fanout.Processors, proc)
+		default:
+			ctx.AddError(fmt.Sprintf("unexpected directive %q inside fanout", ctx.CurrentToken.Value), ctx.CurrentToken.Span)
+			ctx.SkipLine()
+			ctx.SkipBlock()
+		}
 	}
 
+	ctx.Match(lexer.TokenDedent)
 	return fanout, nil
 }
 
 func (g *WDLGrammar) parseGate(ctx *ParserContext) (*GateNode, error) {
-	g.expectKeyword(ctx, "gate")
+	span := ctx.CurrentToken.Span
+	ctx.ExpectKeyword("gate")
+
+	gateName, _ := ctx.ReadWord()
+	ctx.SkipLine()
+	ctx.SkipNewlines()
 
 	gate := &GateNode{
-		Span: ctx.CurrentToken.Span,
+		Name:     gateName,
+		NodeSpan: span,
 	}
 
-	// Parse timeout
-	if g.checkKeyword(ctx, "timeout") {
-		g.expectKeyword(ctx, "timeout")
-		gate.Timeout = ctx.CurrentToken.Value
-		ctx.CurrentToken = ctx.PeekToken
-		ctx.PeekToken = ctx.Lexer.NextToken()
+	if !ctx.Match(lexer.TokenIndent) {
+		return gate, nil
 	}
 
-	// Parse approvers
-	if g.checkKeyword(ctx, "approvers") {
-		g.expectKeyword(ctx, "approvers")
-		for !g.check(ctx, lexer.TokenEOF) && !g.checkKeyword(ctx, "stage") {
-			approver := ctx.CurrentToken.Value
-			gate.Approvers = append(gate.Approvers, approver)
-			ctx.CurrentToken = ctx.PeekToken
-			ctx.PeekToken = ctx.Lexer.NextToken()
+	for !ctx.Check(lexer.TokenDedent) && !ctx.Check(lexer.TokenEOF) {
+		ctx.SkipNewlines()
+		if ctx.Check(lexer.TokenDedent) || ctx.Check(lexer.TokenEOF) {
+			break
+		}
+		if ctx.Check(lexer.TokenError) {
+			ctx.AddError(ctx.CurrentToken.Value, ctx.CurrentToken.Span)
+			ctx.Advance()
+			continue
+		}
+
+		switch {
+		case ctx.CheckKeyword("timeout"):
+			ctx.Advance()
+			timeout, _ := ctx.ReadWord()
+			gate.Timeout = timeout
+			ctx.SkipLine()
+		case ctx.CheckKeyword("approvers"):
+			ctx.Advance()
+			for !ctx.Check(lexer.TokenNewline) && !ctx.Check(lexer.TokenDedent) && !ctx.Check(lexer.TokenEOF) {
+				approver, _ := ctx.ReadWord()
+				if approver != "" {
+					gate.Approvers = append(gate.Approvers, approver)
+				}
+				ctx.Match(lexer.TokenComma)
+			}
+			ctx.ConsumeEndOfLine()
+			ctx.SkipNewlines()
+			if ctx.Match(lexer.TokenIndent) {
+				for !ctx.Check(lexer.TokenDedent) && !ctx.Check(lexer.TokenEOF) {
+					ctx.SkipNewlines()
+					if ctx.Check(lexer.TokenDedent) || ctx.Check(lexer.TokenEOF) {
+						break
+					}
+					approver, _ := ctx.ReadLineText()
+					ctx.ConsumeEndOfLine()
+					if approver != "" {
+						gate.Approvers = append(gate.Approvers, approver)
+					}
+				}
+				ctx.Match(lexer.TokenDedent)
+			}
+		default:
+			ctx.AddError(fmt.Sprintf("unexpected directive %q inside gate %q", ctx.CurrentToken.Value, gateName), ctx.CurrentToken.Span)
+			ctx.SkipLine()
+			ctx.SkipBlock()
 		}
 	}
 
+	ctx.Match(lexer.TokenDedent)
 	return gate, nil
 }
 
@@ -415,11 +659,11 @@ type WorkflowDocumentNode struct {
 	WorkflowName string
 	Triggers     []*TriggerNode
 	Pipelines    []*PipelineNode
-	Span         lexer.Span
+	NodeSpan     lexer.Span
 }
 
-func (n *WorkflowDocumentNode) Type() NodeType { return NodeTypeDocument }
-func (n *WorkflowDocumentNode) Span() lexer.Span { return n.Span }
+func (n *WorkflowDocumentNode) Type() NodeType   { return NodeTypeDocument }
+func (n *WorkflowDocumentNode) Span() lexer.Span { return n.NodeSpan }
 func (n *WorkflowDocumentNode) Children() []Node {
 	var children []Node
 	for _, t := range n.Triggers {
@@ -434,21 +678,21 @@ func (n *WorkflowDocumentNode) Children() []Node {
 type TriggerNode struct {
 	EventName    string
 	PipelineName string
-	Span         lexer.Span
+	NodeSpan     lexer.Span
 }
 
-func (n *TriggerNode) Type() NodeType { return NodeType("Trigger") }
-func (n *TriggerNode) Span() lexer.Span { return n.Span }
+func (n *TriggerNode) Type() NodeType   { return NodeType("Trigger") }
+func (n *TriggerNode) Span() lexer.Span { return n.NodeSpan }
 func (n *TriggerNode) Children() []Node { return nil }
 
 type PipelineNode struct {
-	Name   string
-	Stages []*StageNode
-	Span   lexer.Span
+	Name     string
+	Stages   []*StageNode
+	NodeSpan lexer.Span
 }
 
-func (n *PipelineNode) Type() NodeType { return NodeType("Pipeline") }
-func (n *PipelineNode) Span() lexer.Span { return n.Span }
+func (n *PipelineNode) Type() NodeType   { return NodeType("Pipeline") }
+func (n *PipelineNode) Span() lexer.Span { return n.NodeSpan }
 func (n *PipelineNode) Children() []Node {
 	var children []Node
 	for _, s := range n.Stages {
@@ -463,11 +707,11 @@ type StageNode struct {
 	Dependencies []string
 	Fanout       *FanoutNode
 	Gate         *GateNode
-	Span         lexer.Span
+	NodeSpan     lexer.Span
 }
 
-func (n *StageNode) Type() NodeType { return NodeType("Stage") }
-func (n *StageNode) Span() lexer.Span { return n.Span }
+func (n *StageNode) Type() NodeType   { return NodeType("Stage") }
+func (n *StageNode) Span() lexer.Span { return n.NodeSpan }
 func (n *StageNode) Children() []Node {
 	var children []Node
 	if n.Processor != nil {
@@ -483,13 +727,13 @@ func (n *StageNode) Children() []Node {
 }
 
 type ProcessorNode struct {
-	Name   string
-	Policy *PolicyNode
-	Span   lexer.Span
+	Name     string
+	Policy   *PolicyNode
+	NodeSpan lexer.Span
 }
 
-func (n *ProcessorNode) Type() NodeType { return NodeType("Processor") }
-func (n *ProcessorNode) Span() lexer.Span { return n.Span }
+func (n *ProcessorNode) Type() NodeType   { return NodeType("Processor") }
+func (n *ProcessorNode) Span() lexer.Span { return n.NodeSpan }
 func (n *ProcessorNode) Children() []Node {
 	if n.Policy != nil {
 		return []Node{n.Policy}
@@ -500,11 +744,11 @@ func (n *ProcessorNode) Children() []Node {
 type PolicyNode struct {
 	Retry     *RetryPolicyNode
 	Resources *ResourcesNode
-	Span      lexer.Span
+	NodeSpan  lexer.Span
 }
 
-func (n *PolicyNode) Type() NodeType { return NodeType("Policy") }
-func (n *PolicyNode) Span() lexer.Span { return n.Span }
+func (n *PolicyNode) Type() NodeType   { return NodeType("Policy") }
+func (n *PolicyNode) Span() lexer.Span { return n.NodeSpan }
 func (n *PolicyNode) Children() []Node {
 	var children []Node
 	if n.Retry != nil {
@@ -519,32 +763,34 @@ func (n *PolicyNode) Children() []Node {
 type RetryPolicyNode struct {
 	Attempts string
 	Backoff  string
-	Span     lexer.Span
+	Timeout  string
+	NodeSpan lexer.Span
 }
 
-func (n *RetryPolicyNode) Type() NodeType { return NodeType("RetryPolicy") }
-func (n *RetryPolicyNode) Span() lexer.Span { return n.Span }
+func (n *RetryPolicyNode) Type() NodeType   { return NodeType("RetryPolicy") }
+func (n *RetryPolicyNode) Span() lexer.Span { return n.NodeSpan }
 func (n *RetryPolicyNode) Children() []Node { return nil }
 
 type ResourcesNode struct {
 	MaxWorkers string
 	Memory     string
 	Priority   string
-	Span       lexer.Span
+	NodeSpan   lexer.Span
 }
 
-func (n *ResourcesNode) Type() NodeType { return NodeType("Resources") }
-func (n *ResourcesNode) Span() lexer.Span { return n.Span }
+func (n *ResourcesNode) Type() NodeType   { return NodeType("Resources") }
+func (n *ResourcesNode) Span() lexer.Span { return n.NodeSpan }
 func (n *ResourcesNode) Children() []Node { return nil }
 
 type FanoutNode struct {
-	Strategy  string
+	Strategy   string
+	Minimum    string
 	Processors []*ProcessorNode
-	Span      lexer.Span
+	NodeSpan   lexer.Span
 }
 
-func (n *FanoutNode) Type() NodeType { return NodeType("Fanout") }
-func (n *FanoutNode) Span() lexer.Span { return n.Span }
+func (n *FanoutNode) Type() NodeType   { return NodeType("Fanout") }
+func (n *FanoutNode) Span() lexer.Span { return n.NodeSpan }
 func (n *FanoutNode) Children() []Node {
 	var children []Node
 	for _, p := range n.Processors {
@@ -554,11 +800,12 @@ func (n *FanoutNode) Children() []Node {
 }
 
 type GateNode struct {
+	Name      string
 	Timeout   string
 	Approvers []string
-	Span      lexer.Span
+	NodeSpan  lexer.Span
 }
 
-func (n *GateNode) Type() NodeType { return NodeType("Gate") }
-func (n *GateNode) Span() lexer.Span { return n.Span }
+func (n *GateNode) Type() NodeType   { return NodeType("Gate") }
+func (n *GateNode) Span() lexer.Span { return n.NodeSpan }
 func (n *GateNode) Children() []Node { return nil }

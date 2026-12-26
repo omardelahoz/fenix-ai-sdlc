@@ -1,12 +1,14 @@
 package kernel
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/contracts"
@@ -39,7 +41,10 @@ func (a *ClaudeAdapter) Chat(ctx context.Context, prompt contracts.Prompt) (cont
 	requestBody := map[string]interface{}{
 		"model":      a.config.Model,
 		"max_tokens": a.config.MaxTokens,
-		"messages":   buildMessages(prompt),
+		"messages":   buildClaudeMessages(prompt),
+	}
+	if prompt.SystemMessage != "" {
+		requestBody["system"] = prompt.SystemMessage
 	}
 
 	jsonBody, err := json.Marshal(requestBody)
@@ -119,7 +124,10 @@ func (a *ClaudeAdapter) Stream(ctx context.Context, prompt contracts.Prompt) (<-
 		"model":      a.config.Model,
 		"max_tokens": a.config.MaxTokens,
 		"stream":     true,
-		"messages":   buildMessages(prompt),
+		"messages":   buildClaudeMessages(prompt),
+	}
+	if prompt.SystemMessage != "" {
+		requestBody["system"] = prompt.SystemMessage
 	}
 
 	jsonBody, err := json.Marshal(requestBody)
@@ -156,13 +164,19 @@ func (a *ClaudeAdapter) Stream(ctx context.Context, prompt contracts.Prompt) (<-
 		return ch, fmt.Errorf("Claude API error (status %d): %s", resp.StatusCode, string(body))
 	}
 
-	// Stream responses
+	// Stream responses (Anthropic SSE format)
 	go func() {
 		defer close(ch)
 		defer resp.Body.Close()
 
-		decoder := json.NewDecoder(resp.Body)
-		for {
+		scanner := bufio.NewScanner(resp.Body)
+		for scanner.Scan() {
+			line := scanner.Text()
+			if !strings.HasPrefix(line, "data: ") {
+				continue
+			}
+			data := strings.TrimPrefix(line, "data: ")
+
 			var chunk struct {
 				Type  string `json:"type"`
 				Delta *struct {
@@ -179,51 +193,33 @@ func (a *ClaudeAdapter) Stream(ctx context.Context, prompt contracts.Prompt) (<-
 				} `json:"error"`
 			}
 
-			if err := decoder.Decode(&chunk); err != nil {
-				if err == io.EOF {
-					break
-				}
-				ch <- fmt.Sprintf("Error: %v", err)
-				return
+			if err := json.Unmarshal([]byte(data), &chunk); err != nil {
+				continue
 			}
 
-			// Handle different event types
 			switch chunk.Type {
-			case "message_start":
-				// Message started, no content yet
+			case "message_start", "content_block_start", "ping":
 				continue
-
-			case "content_block_start":
-				// Content block started
-				continue
-
 			case "content_block_delta":
-				// Streaming text content
 				if chunk.Delta != nil && chunk.Delta.Type == "text_delta" {
 					ch <- chunk.Delta.Text
 				}
-
 			case "message_delta":
-				// Alternative message format
 				if chunk.Message != nil && chunk.Message.Content != "" {
 					ch <- chunk.Message.Content
 				}
-
 			case "message_stop":
-				// Message completed
 				return
-
 			case "error":
-				// Error occurred
 				if chunk.Error != nil {
 					ch <- fmt.Sprintf("Error: %s", chunk.Error.Message)
 				}
 				return
-
-			case "ping":
-				// Keep-alive ping, ignore
-				continue
 			}
+		}
+
+		if err := scanner.Err(); err != nil {
+			ch <- fmt.Sprintf("Error: %v", err)
 		}
 	}()
 
@@ -246,15 +242,15 @@ func (a *ClaudeAdapter) AvailableModels() []string {
 	}
 }
 
-// buildMessages converts a Prompt to Claude's message format.
-func buildMessages(prompt contracts.Prompt) []map[string]string {
+// buildClaudeMessages converts a Prompt to Claude's message format.
+func buildClaudeMessages(prompt contracts.Prompt) []map[string]string {
 	messages := []map[string]string{}
 
-	// Add system message if present
-	if prompt.SystemMessage != "" {
+	// Add conversation history
+	for _, msg := range prompt.Messages {
 		messages = append(messages, map[string]string{
-			"role":    "user",
-			"content": prompt.SystemMessage,
+			"role":    msg.Role,
+			"content": msg.Content,
 		})
 	}
 
@@ -263,14 +259,6 @@ func buildMessages(prompt contracts.Prompt) []map[string]string {
 		messages = append(messages, map[string]string{
 			"role":    "user",
 			"content": prompt.UserMessage,
-		})
-	}
-
-	// Add conversation history
-	for _, msg := range prompt.Messages {
-		messages = append(messages, map[string]string{
-			"role":    msg.Role,
-			"content": msg.Content,
 		})
 	}
 

@@ -88,43 +88,51 @@ Fase 5: Integración & CLI
 
 ### Fase 1.7: CLI Básica ✅ COMPLETADO
 - [x] Implementar CLI `fenix init`
-- [x] Implementar CLI `fenix execute`
+- [x] Implementar CLI `fenix execute` (ejecución de demo; pendiente conectar `Scheduler` + `AIProvider` reales en Fase 3)
 - [x] Implementar CLI `fenix status`
+- [x] Implementar CLI `fenix validate <paths...>` (validación sintáctica y semántica de `.fdl`, `.wdl`, `.pmf`)
+- [x] Exponer fachadas públicas `core/pkg/kernel` y `core/pkg/parser` para consumo desde `cmd/fenix`
 
-**Archivos:** `cmd/fenix/main.go`
+**Archivos:** `cmd/fenix/main.go`, `core/pkg/kernel/kernel.go`, `core/pkg/parser/parser.go`
 
 ---
 
-## 🔤 Fase 2: Language System (SPEC-300)
+## 🔤 Fase 2: Language System (SPEC-300) 🟡 EN PROGRESO
 
 **Objetivo:** Implementar el pipeline de compilación para FDL/WDL/PMF.
 
-### Fase 2.1: Lexical System
-- [ ] Implementar `Lexer`
-- [ ] Implementar `Token` types
-- [ ] Implementar `Trivia` handling
-- [ ] Implementar tokenización para FDL
-- [ ] Implementar tokenización para WDL
-- [ ] Implementar tokenización para PMF
+### Fase 2.1: Lexical System ✅ COMPLETADO
+- [x] Implementar `Lexer` sensible a indentación (`NEWLINE`, `INDENT`, `DEDENT`)
+- [x] Implementar `Token` types y soporte UTF-8 con tracking de línea/columna/offset
+- [x] Implementar manejo de comentarios `#` y slicing exacto de fuente (`Lexer.Slice`)
+- [x] Implementar tokenización para FDL
+- [x] Implementar tokenización para WDL
+- [x] Implementar tokenización para PMF
+- [ ] Preservar `Trivia` (comentarios/espacios) adjunta a cada token para formateo/LSP
+
+**Archivos:** `core/internal/parser/lexer/token.go`, `core/internal/parser/lexer/lexer.go`
 
 **Especificaciones:** [SPEC-302](fenix-docs/spec/series-300/302-lexical-system.md)
 
-### Fase 2.2: Parser Engine
-- [ ] Implementar `ParserEngine` genérico
-- [ ] Implementar `Grammar` interface
-- [ ] Implementar `FDLGrammar`
-- [ ] Implementar `WDLGrammar`
-- [ ] Implementar `PMFGrammar`
-- [ ] Implementar error recovery
+### Fase 2.2: Parser Engine ✅ COMPLETADO
+- [x] Implementar `ParserEngine` genérico (`LL(1)`)
+- [x] Implementar `Grammar` interface y helpers en `ParserContext`
+- [x] Implementar `FDLGrammar` (soporta `product`, `vision`, `users`, `constraints`, `feature`, `story`, `requirement`, `acceptance`, `architecture`, `tests`, `implementation`, `release`)
+- [x] Implementar `WDLGrammar` (soporta `workflow`, `on`, `pipeline`, `stage`, `depends`, `processor`, `policy`, `retry`, `resources`, `fanout`, `gate`)
+- [x] Implementar `PMFGrammar` (soporta `processor_manifest` y formato SPEC-105 `processor`, `capabilities`, `contracts`, `inference`)
+- [x] Implementar error recovery básico (salto de línea/bloque y acumulación de errores)
+
+**Archivos:** `core/internal/parser/parser.go`, `core/internal/parser/grammar/*.go`
 
 **Especificaciones:** [SPEC-304](fenix-docs/spec/series-300/304-parser-engine.md)
 
-### Fase 2.3: CST/AST (Green/Red Trees)
-- [ ] Implementar `GreenNode` (inmutable)
-- [ ] Implementar `RedNode` (facade)
-- [ ] Implementar `SyntaxTree`
+### Fase 2.3: CST/AST (Green/Red Trees) 🟡 PARCIAL
+- [x] Prototipo de `GreenNode` (inmutable) y `RedNode` (facade) con `NodePool`
+- [ ] Conectar el Parser para construir `SyntaxTree` (CST) real
 - [ ] Implementar `SyntaxCanonicalizer`
-- [ ] Implementar conversion CST → AST
+- [ ] Implementar conversión CST → AST canónico
+
+**Archivos:** `core/internal/parser/cst/cst.go`
 
 **Especificaciones:** [SPEC-303](fenix-docs/spec/series-300/303-green-red-trees.md), [SPEC-305](fenix-docs/spec/series-300/305-syntax-canonicalizer.md)
 
@@ -133,15 +141,17 @@ Fase 5: Integración & CLI
 - [ ] Implementar `SymbolTable`
 - [ ] Implementar `Binder`
 - [ ] Implementar `BindingTable`
-- [ ] Implementar resolución de referencias
+- [ ] Implementar resolución de referencias entre archivos
 
 **Especificaciones:** [SPEC-306](fenix-docs/spec/series-300/306-symbol-system.md), [SPEC-307](fenix-docs/spec/series-300/307-binder.md)
 
-### Fase 2.5: Semantic Analyzer
-- [ ] Implementar `SemanticAnalyzer`
-- [ ] Implementar validación de tipos
-- [ ] Implementar validación de constraints
-- [ ] Implementar diagnóstico de errores
+### Fase 2.5: Semantic Analyzer 🟡 PARCIAL
+- [x] Implementar validación semántica base (`Validate`) para FDL, WDL y PMF
+- [x] Detectar duplicados (features, stories, pipelines, stages), stories sin requirements, triggers/depends inválidos y **ciclos en el DAG de WDL**
+- [ ] Implementar validación completa de tipos y contratos `consumes`/`produces` (PMF ↔ WDL)
+- [ ] Implementar diagnóstico avanzado con sugerencias/quick-fixes
+
+**Archivos:** `core/internal/parser/validate.go`
 
 **Especificaciones:** [SPEC-308](fenix-docs/spec/series-300/308-semantic-analyzer.md)
 
@@ -152,74 +162,72 @@ Fase 5: Integración & CLI
 
 **Especificaciones:** [SPEC-311](fenix-docs/spec/series-300/311-language-ir.md)
 
-### Fase 2.7: Testing del Language System
-- [ ] Tests de lexer para FDL/WDL/PMF
-- [ ] Tests de parser con casos edge
-- [ ] Tests de semantic analyzer
+### Fase 2.7: Testing del Language System 🟡 PARCIAL
+- [x] Tests de lexer y parser para FDL/WDL/PMF
+- [x] Golden tests sobre todos los ejemplos reales en `fenix-examples/` (`todo-app.fdl`, `booking-system.fdl`, `feature-development.wdl`, `standard-saas-development.wdl`)
+- [x] Tests negativos de errores sintácticos y semánticos (story huérfana, ciclos en WDL)
 - [ ] Tests de conversión AST → IR
 
+**Archivos:** `core/internal/parser/parser_test.go`
+
 **Hitos:**
-- ✅ FDL puede ser parseado a AST
-- ✅ WDL puede ser parseado a AST
-- ✅ PMF puede ser parseado a AST
-- ✅ Semantic analysis detecta errores
-- ✅ AST puede convertirse a Language IR
+- ✅ FDL puede ser parseado a AST (incluidos ejemplos completos)
+- ✅ WDL puede ser parseado a AST (incluidos ejemplos completos)
+- ✅ PMF puede ser parseado a AST (incluyendo SPEC-105)
+- ✅ Validación semántica base detecta errores y ciclos DAG
+- ⬜ AST puede convertirse a Language IR
 
 ---
 
-## ⚙️ Fase 3: Engineering Runtime (SPEC-100)
+## ⚙️ Fase 3: Engineering Runtime (SPEC-100) 🟡 EN PROGRESO
 
 **Objetivo:** Implementar el pipeline de IRs y los Engineering Processors.
 
-### Fase 3.1: Engineering Runtime IR
-- [ ] Implementar `EngineeringRuntimeIR`
-- [ ] Implementar interfaz para Processors
-- [ ] Implementar registro de Processors
+### Fase 3.1: Engineering Runtime IR 🟡 PARCIAL
+- [x] Implementar interfaz `Processor` (`core/pkg/runtime/processor.go`)
+- [ ] Implementar registro dinámico de Processors
 
 **Especificaciones:** [SPEC-100](fenix-docs/spec/series-100/100-engineering-runtime-ir.md)
 
-### Fase 3.2: Engineering IR Builder
-- [ ] Implementar `EngineeringIRBuilder`
-- [ ] Implementar conversión Language IR → Engineering IR
-- [ ] Implementar validación de Engineering IR
+### Fase 3.2: Engineering IR Builder ✅ COMPLETADO
+- [x] Implementar `EngineeringIR` y `BuildEngineeringIR` (`core/pkg/ir/engineering_ir.go`)
+- [x] Implementar normalización JSON determinista y aristas de dependencia
+- [x] Implementar hash SHA-256 determinista para invalidación de cache
 
 **Especificaciones:** [SPEC-102](fenix-docs/spec/series-100/102-engineering-ir.md)
 
-### Fase 3.3: Core Processors
+### Fase 3.3: Core Processors 🟡 PARCIAL
 - [ ] Implementar `ProductDiscoveryProcessor`
 - [ ] Implementar `RequirementsProcessor`
-- [ ] Implementar `ArchitectureProcessor`
+- [x] Implementar `ArchitectureProcessor` conectado a `FenixKernel` + `AIProvider` (con `DryRunProvider`, `Ollama` y `Claude`)
 - [ ] Implementar `DevelopmentProcessor`
 
 **Especificaciones:** [SPEC-100](fenix-docs/spec/series-100/100-engineering-runtime-ir.md)
 
-### Fase 3.4: Pipeline Engine
-- [ ] Implementar `RuntimePipelineEngine`
-- [ ] Implementar ejecución secuencial de Processors
-- [ ] Implementar fan-out/fan-in
-- [ ] Implementar manejo de errores
+### Fase 3.4: Pipeline Engine 🟡 PARCIAL
+- [x] Implementar Vertical Slice `RunBuild` y `RunPipeline` (`core/pkg/runtime/pipeline.go`)
+- [ ] Implementar `RuntimePipelineEngine` para grafos WDL (ordenamiento topológico por `depends`)
+- [ ] Implementar fan-out/fan-in y gates
+- [ ] Implementar manejo avanzado de retries y recuperación
 
 **Especificaciones:** [SPEC-103](fenix-docs/spec/series-100/103-runtime-pipeline-engine.md)
 
-### Fase 3.5: Engineering Artifact Model
-- [ ] Implementar `EngineeringArtifact`
-- [ ] Implementar almacenamiento de artefactos
-- [ ] Implementar versión de artefactos
+### Fase 3.5: Engineering Artifact Model ✅ COMPLETADO (BASE)
+- [x] Implementar `EngineeringArtifact` (SPEC-110 ABI: metadata, relations, hash SHA-256)
+- [x] Implementar persistencia JSON en `_fenix/artifacts/`
+- [ ] Implementar migraciones de schema y versionado histórico
 
 **Especificaciones:** [SPEC-110](fenix-docs/spec/series-100/110-engineering-artifact-model.md)
 
-### Fase 3.6: Testing del Engineering Runtime
-- [ ] Tests de processors individuales
-- [ ] Tests de pipeline completo
-- [ ] Tests de conversión IR → IR
-- [ ] Tests de generación de artefactos
+### Fase 3.6: Testing del Engineering Runtime 🟡 PARCIAL
+- [x] Tests deterministas de `EngineeringIR` y hashing (`core/pkg/ir/ir_test.go`)
+- [x] Tests E2E del Vertical Slice con `DryRunProvider`, `mockAIProvider` y manejo de fallos (`core/pkg/runtime/runtime_test.go`)
+- [ ] Tests de pipeline DAG multi-stage WDL
 
 **Hitos:**
-- ✅ FDL puede transformarse a Product IR
-- ✅ Product IR puede transformarse a Requirements IR
-- ✅ Requirements IR puede transformarse a Architecture IR
-- ✅ Architecture IR puede transformarse a Development IR
-- ✅ Processors pueden ejecutarse en pipeline
+- ✅ FDL puede compilarse a `EngineeringIR` (SPEC-102/110)
+- ✅ `ArchitectureProcessor` ejecuta vía `FenixKernel` + `AIProvider` generando `ArchitectureIR` y blueprint Markdown
+- ⬜ Pipeline DAG completo de WDL ejecutando múltiples Processors
 
 ---
 
@@ -319,20 +327,21 @@ Fase 5: Integración & CLI
 
 **Objetivo:** Crear interfaces de usuario y conectores externos.
 
-### Fase 5.1: CLI
-- [ ] Implementar comandos básicos CLI
-- [ ] Implementar `fenix init`
-- [ ] Implementar `fenix build`
-- [ ] Implementar `fenix validate`
-- [ ] Implementar `fenix run`
+### Fase 5.1: CLI ✅ COMPLETADO (BASE)
+- [x] Implementar comandos básicos CLI (`init`, `execute`, `status`)
+- [x] Implementar `fenix validate` (soporta archivos y directorios `.fdl`, `.wdl`, `.pmf`)
+- [x] Implementar `fenix build` (compila FDL a `EngineeringIR` JSON)
+- [x] Implementar `fenix run` (ejecuta Vertical Slice con `--provider dry-run|ollama|claude`)
 
 ### Fase 5.2: AI Adapters
-- [ ] Implementar `ClaudeAdapter`
+- [x] Implementar `ClaudeAdapter` (Chat + SSE Streaming)
+- [x] Implementar `AntigravityAdapter` (Chat + SSE Streaming)
+- [x] Implementar `OllamaAdapter` (local LLMs)
+- [x] Implementar interfaz `AIProvider` genérica (`core/pkg/contracts/provider.go`)
 - [ ] Implementar `OpenAIAdapter`
 - [ ] Implementar `GeminiAdapter`
-- [ ] Implementar interfaz `AIProvider` genérica
 
-**Especificaciones:** Ver fenix-engine/pkg/provider/provider.go
+**Especificaciones:** Ver `core/pkg/contracts/provider.go`
 
 ### Fase 5.3: LSP Server
 - [ ] Implementar LSP server básico
@@ -384,9 +393,9 @@ Fase 5: Integración & CLI
 - [ ] Crear sitio web
 
 ### Fase 6.4: CI/CD
-- [ ] Configurar GitHub Actions
-- [ ] Automatizar tests
-- [ ] Automatizar builds
+- [x] Configurar GitHub Actions (`.github/workflows/ci.yml`)
+- [x] Automatizar tests (`go vet`, `go test -race`, `fenix validate fenix-examples`)
+- [x] Automatizar builds (`cmd/fenix`)
 - [ ] Automatizar releases
 
 ### Fase 6.5: Monitoring
@@ -408,14 +417,14 @@ Fase 5: Integración & CLI
 
 | Fase | Estado | Progreso |
 |------|--------|----------|
-| **Fase 1: Kernel** | � Completado | 100% |
-| **Fase 2: Language System** | 🔴 No iniciado | 0% |
-| **Fase 3: Engineering Runtime** | 🔴 No iniciado | 0% |
+| **Fase 1: Kernel** | 🟢 Completada (incluye ejecución real con `TaskExecutor`) | 95% |
+| **Fase 2: Language System** | 🟡 Lexer + Gramáticas FDL/WDL/PMF + Validación base + Golden tests | 60% |
+| **Fase 3: Engineering Runtime** | 🟡 EngineeringIR + Artifact ABI + `ArchitectureProcessor` + Vertical Slice E2E | 40% |
 | **Fase 4: Compiler Host** | 🔴 No iniciado | 0% |
-| **Fase 5: Integración & CLI** | � Parcial | 50% |
-| **Fase 6: Polish** | 🔴 No iniciado | 0% |
+| **Fase 5: Integración & CLI** | 🟡 CLI (`init`/`execute`/`status`/`validate`/`build`/`run`) + 3 AI Adapters | 65% |
+| **Fase 6: Polish** | 🟡 CI con GitHub Actions configurado | 15% |
 
-**Estado General:** � **Fase 1 (Kernel) completada, listo para Fase 2**
+**Estado General:** 🟡 **Vertical Slice End-to-End operativo (`fenix validate` / `build` / `run`); listo para WDL Pipeline Engine (DAG + fan-out) y cache por hash**
 
 ---
 
@@ -453,4 +462,4 @@ Fase 5: Integración & CLI
 
 ---
 
-¿Listo para contribuir? Revisa [DEVELOPER_GUIDE.md](DEVELOPER_GUIDE.md) y elige una tarea de Fase 1 🚀
+¿Listo para contribuir? Revisa [DEVELOPER_GUIDE.md](DEVELOPER_GUIDE.md) y elige una tarea pendiente de Fase 2 o Fase 3 🚀

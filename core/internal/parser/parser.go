@@ -15,7 +15,7 @@ type Parser struct {
 }
 
 // NewParser creates a new parser with the given grammar.
-func NewParser(grammar grammar.Grammar, source, fileName string) *Parser {
+func NewParser(g grammar.Grammar, source, fileName string) *Parser {
 	lex := lexer.NewLexer(source, fileName)
 
 	ctx := &grammar.ParserContext{
@@ -27,7 +27,7 @@ func NewParser(grammar grammar.Grammar, source, fileName string) *Parser {
 	ctx.PeekToken = lex.NextToken()
 
 	return &Parser{
-		grammar: grammar,
+		grammar: g,
 		ctx:     ctx,
 	}
 }
@@ -75,7 +75,7 @@ func (p *Parser) error(message string) {
 
 // expectKeyword advances if the current token is the expected keyword.
 func (p *Parser) expectKeyword(keyword string) bool {
-	if p.ctx.CurrentToken.Type == lexer.TokenKeyword && p.ctx.CurrentToken.Value == keyword {
+	if p.checkKeyword(keyword) {
 		p.advance()
 		return true
 	}
@@ -91,7 +91,7 @@ func (p *Parser) check(tokenType lexer.TokenType) bool {
 
 // checkKeyword returns true if the current token is the expected keyword.
 func (p *Parser) checkKeyword(keyword string) bool {
-	return p.ctx.CurrentToken.Type == lexer.TokenKeyword && p.ctx.CurrentToken.Value == keyword
+	return (p.ctx.CurrentToken.Type.IsKeyword() || p.ctx.CurrentToken.Type == lexer.TokenIdentifier) && p.ctx.CurrentToken.Value == keyword
 }
 
 // match advances if the current token matches any of the given types.

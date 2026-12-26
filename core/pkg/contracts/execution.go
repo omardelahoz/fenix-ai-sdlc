@@ -1,6 +1,11 @@
 package contracts
 
-import "time"
+import (
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
 
 // ExecutionPackage is the immutable Process Control Block (PCB) of the Fénix Kernel.
 // Once created, it never changes. Any state transition generates a new version.
@@ -113,13 +118,25 @@ func (ep *ExecutionPackage) NewVersion(updates func(*ExecutionPackage)) *Executi
 
 func (ep *ExecutionPackage) deepCopy() *ExecutionPackage {
 	return &ExecutionPackage{
-		Metadata:  ep.Metadata,
-		Task:      ep.Task,
-		Executor:  ep.Executor,
-		Snapshot:  ep.Snapshot,
+		Metadata: ep.Metadata,
+		Task:     ep.Task,
+		Executor: ExecutorDescriptor{
+			ID:           ep.Executor.ID,
+			Type:         ep.Executor.Type,
+			Version:      ep.Executor.Version,
+			Capabilities: slices.Clone(ep.Executor.Capabilities),
+		},
+		Snapshot: ExecutionSnapshot{
+			AstNodes:         slices.Clone(ep.Snapshot.AstNodes),
+			MemoryReferences: slices.Clone(ep.Snapshot.MemoryReferences),
+		},
 		Policies:  ep.Policies,
 		Resources: ep.Resources,
-		Contracts: ep.Contracts,
+		Contracts: Contracts{
+			ExpectedFormat:  ep.Contracts.ExpectedFormat,
+			JsonSchema:      ep.Contracts.JsonSchema,
+			ValidationRules: slices.Clone(ep.Contracts.ValidationRules),
+		},
 	}
 }
 
@@ -127,9 +144,11 @@ func incrementVersion(version string) string {
 	if version == "" {
 		return "v1"
 	}
-	// Simple version increment (v1 -> v2, etc.)
-	// In production, this would use semantic versioning
-	return "v" + version[1:] + "1"
+	trimmed := strings.TrimPrefix(version, "v")
+	if num, err := strconv.Atoi(trimmed); err == nil {
+		return "v" + strconv.Itoa(num+1)
+	}
+	return version + ".1"
 }
 
 // ValidationError represents a validation error in the ExecutionPackage.
