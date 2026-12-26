@@ -43,7 +43,27 @@
     .feed-type { color: var(--blue); font-weight: 600; }
     .agent-card { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-bottom: 8px; }
     .tabs { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
-    pre { background: #090d16; border: 1px solid var(--border); border-radius: 8px; padding: 12px; overflow: auto; max-height: 360px; font-size: 0.8rem; white-space: pre-wrap; }
+    pre { background: #090d16; border: 1px solid var(--border); border-radius: 8px; padding: 12px; overflow: auto; max-height: 460px; font-size: 0.8rem; white-space: pre-wrap; }
+    .viewer-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .mode-toggle { display: none; gap: 4px; background: var(--panel-2); padding: 3px; border-radius: 8px; border: 1px solid var(--border); }
+    .mode-toggle.visible { display: inline-flex; }
+    .mode-toggle button { padding: 4px 10px; font-size: 0.78rem; background: transparent; color: var(--muted); border-radius: 6px; }
+    .mode-toggle button.active { background: var(--accent); color: #fff; }
+    .md-preview { background: #090d16; border: 1px solid var(--border); border-radius: 8px; padding: 18px 22px; overflow: auto; max-height: 520px; font-size: 0.88rem; line-height: 1.6; display: none; }
+    .md-preview h1 { font-size: 1.4rem; margin: 0 0 12px; border-bottom: 1px solid var(--border); padding-bottom: 6px; color: #fff; }
+    .md-preview h2 { font-size: 1.12rem; margin: 18px 0 8px; color: var(--blue); }
+    .md-preview h3 { font-size: 0.98rem; margin: 14px 0 6px; color: var(--accent); }
+    .md-preview h4 { font-size: 0.9rem; margin: 10px 0 4px; color: var(--text); }
+    .md-preview p { margin: 6px 0 10px; }
+    .md-preview ul, .md-preview ol { margin: 6px 0 10px; padding-left: 22px; }
+    .md-preview li { margin: 3px 0; }
+    .md-preview code { background: var(--panel-2); padding: 2px 5px; border-radius: 4px; font-family: ui-monospace, Consolas, monospace; font-size: 0.82rem; color: #fbbf24; }
+    .md-preview pre { background: #050811; margin: 10px 0; padding: 12px; border-radius: 8px; }
+    .md-preview pre code { background: transparent; padding: 0; color: #cbd5e1; }
+    .md-preview table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 0.82rem; }
+    .md-preview th, .md-preview td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; }
+    .md-preview th { background: var(--panel-2); color: #fff; }
+    .md-preview hr { border: none; border-top: 1px solid var(--border); margin: 14px 0; }
     .active-banner { background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.4); padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; font-size: 0.85rem; display: none; }
     .active-banner.visible { display: block; }
   </style>
@@ -93,8 +113,15 @@
       </div>
 
       <div class="card">
-        <h2>Artefactos y Código Generado</h2>
+        <div class="viewer-header">
+          <h2 style="margin:0">Artefactos y Código Generado</h2>
+          <div id="mdModeToggle" class="mode-toggle">
+            <button id="btnPreview" class="active" onclick="setMdMode('preview')">Preview</button>
+            <button id="btnRaw" onclick="setMdMode('raw')">Raw</button>
+          </div>
+        </div>
         <div id="artifactTabs" class="tabs"></div>
+        <div id="artifactPreview" class="md-preview"></div>
         <pre id="artifactViewer">Selecciona un artefacto para inspeccionarlo.</pre>
       </div>
     </div>
@@ -114,6 +141,9 @@
 
   <script>
     let currentStatus = null;
+    let currentArtifactName = '';
+    let currentArtifactContent = '';
+    let mdViewMode = 'preview';
 
     async function refreshStatus() {
       const res = await fetch('/api/status');
@@ -251,14 +281,122 @@
         })
       });
       const data = await res.json();
-      document.getElementById('artifactViewer').textContent = JSON.stringify(data, null, 2);
+      currentArtifactName = 'code-generate.json';
+      currentArtifactContent = JSON.stringify(data, null, 2);
+      renderArtifactView();
       refreshStatus();
     }
 
     async function loadArtifact(name) {
       const res = await fetch('/api/artifact?name=' + encodeURIComponent(name));
       const data = await res.json();
-      document.getElementById('artifactViewer').textContent = data.content || data.error || '';
+      currentArtifactName = name;
+      currentArtifactContent = data.content || data.error || '';
+      renderArtifactView();
+    }
+
+    function setMdMode(mode) {
+      mdViewMode = mode;
+      document.getElementById('btnPreview').classList.toggle('active', mode === 'preview');
+      document.getElementById('btnRaw').classList.toggle('active', mode === 'raw');
+      renderArtifactView();
+    }
+
+    function renderArtifactView() {
+      const isMd = currentArtifactName.toLowerCase().endsWith('.md');
+      const toggle = document.getElementById('mdModeToggle');
+      const previewEl = document.getElementById('artifactPreview');
+      const rawEl = document.getElementById('artifactViewer');
+
+      toggle.classList.toggle('visible', isMd);
+      if (isMd && mdViewMode === 'preview') {
+        previewEl.innerHTML = renderMarkdown(currentArtifactContent);
+        previewEl.style.display = 'block';
+        rawEl.style.display = 'none';
+      } else {
+        rawEl.textContent = currentArtifactContent;
+        rawEl.style.display = 'block';
+        previewEl.style.display = 'none';
+      }
+    }
+
+    function escapeHtml(s) {
+      return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function inlineMd(s) {
+      return escapeHtml(s)
+        .replace(/`([^`]+)`/g, '<code>$1</code>')
+        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/\*([^*]+)\*/g, '<em>$1</em>');
+    }
+
+    function renderMarkdown(md) {
+      const lines = md.replace(/\r\n/g, '\n').split('\n');
+      let html = '';
+      let inCode = false, codeBuf = [];
+      let inList = false, listTag = 'ul';
+      let inTable = false, tableRows = [];
+
+      const flushList = () => { if (inList) { html += `</${listTag}>`; inList = false; } };
+      const flushTable = () => {
+        if (!inTable) return;
+        let t = '<table>';
+        tableRows.forEach((row, idx) => {
+          const cells = row.replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+          if (idx === 1 && cells.every(c => /^:?-{2,}:?$/.test(c))) return;
+          const tag = idx === 0 ? 'th' : 'td';
+          t += '<tr>' + cells.map(c => `<${tag}>${inlineMd(c)}</${tag}>`).join('') + '</tr>';
+        });
+        t += '</table>';
+        html += t;
+        inTable = false; tableRows = [];
+      };
+
+      for (const line of lines) {
+        if (line.trim().startsWith('```')) {
+          flushList(); flushTable();
+          if (!inCode) { inCode = true; codeBuf = []; }
+          else { html += `<pre><code>${escapeHtml(codeBuf.join('\n'))}</code></pre>`; inCode = false; }
+          continue;
+        }
+        if (inCode) { codeBuf.push(line); continue; }
+
+        if (/^\s*\|.*\|\s*$/.test(line)) {
+          flushList();
+          inTable = true;
+          tableRows.push(line.trim());
+          continue;
+        } else {
+          flushTable();
+        }
+
+        const trimmed = line.trim();
+        if (trimmed === '') { flushList(); continue; }
+        if (/^---+$/.test(trimmed)) { flushList(); html += '<hr />'; continue; }
+
+        const h = trimmed.match(/^(#{1,4})\s+(.*)$/);
+        if (h) { flushList(); const lvl = h[1].length; html += `<h${lvl}>${inlineMd(h[2])}</h${lvl}>`; continue; }
+
+        const ul = trimmed.match(/^[-*]\s+(.*)$/);
+        if (ul) {
+          if (!inList || listTag !== 'ul') { flushList(); listTag = 'ul'; html += '<ul>'; inList = true; }
+          html += `<li>${inlineMd(ul[1])}</li>`;
+          continue;
+        }
+        const ol = trimmed.match(/^\d+\.\s+(.*)$/);
+        if (ol) {
+          if (!inList || listTag !== 'ol') { flushList(); listTag = 'ol'; html += '<ol>'; inList = true; }
+          html += `<li>${inlineMd(ol[1])}</li>`;
+          continue;
+        }
+
+        flushList();
+        html += `<p>${inlineMd(trimmed)}</p>`;
+      }
+      flushList(); flushTable();
+      if (inCode) html += `<pre><code>${escapeHtml(codeBuf.join('\n'))}</code></pre>`;
+      return html;
     }
 
     // Connect live SSE stream
