@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fénix AI SDLC — Mission Control</title>
+  <style>
+    :root {
+      --bg: #0b0f19; --panel: #131a2a; --panel-2: #1a2338; --border: #26324d;
+      --text: #e6edf7; --muted: #93a4c3; --accent: #f97316; --blue: #38bdf8;
+      --green: #22c55e; --yellow: #eab308; --red: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+    header { display: flex; justify-content: space-between; align-items: center; padding: 14px 24px; background: var(--panel); border-bottom: 1px solid var(--border); }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.1rem; }
+    .badge { padding: 3px 9px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; background: var(--panel-2); border: 1px solid var(--border); color: var(--muted); }
+    .badge.live { color: var(--green); border-color: rgba(34,197,94,0.4); }
+    .badge.running { color: var(--blue); border-color: rgba(56,189,248,0.5); }
+    .badge.suspended { color: var(--yellow); border-color: rgba(234,179,8,0.5); }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 14px 24px; background: #0f1524; border-bottom: 1px solid var(--border); }
+    select, input[type="text"] { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 0.85rem; }
+    button { background: var(--accent); color: #fff; border: none; border-radius: 8px; padding: 8px 14px; font-weight: 600; font-size: 0.85rem; cursor: pointer; }
+    button.secondary { background: var(--panel-2); border: 1px solid var(--border); color: var(--text); }
+    button.approve { background: var(--green); color: #052e16; }
+    button:hover { opacity: 0.92; }
+    main { display: grid; grid-template-columns: 2fr 1fr; gap: 18px; padding: 20px 24px; }
+    @media (max-width: 960px) { main { grid-template-columns: 1fr; } }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 18px; }
+    .card h2 { margin: 0 0 12px; font-size: 0.95rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    .gate-banner { display: none; background: rgba(234,179,8,0.12); border: 1px solid rgba(234,179,8,0.5); border-radius: 12px; padding: 16px; margin-bottom: 18px; }
+    .gate-banner.visible { display: block; }
+    .dag { display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch; }
+    .stage { min-width: 170px; flex: 1; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; position: relative; }
+    .stage.Completed { border-color: var(--green); }
+    .stage.Suspended { border-color: var(--yellow); box-shadow: 0 0 12px rgba(234,179,8,0.2); }
+    .stage.Running { border-color: var(--blue); box-shadow: 0 0 12px rgba(56,189,248,0.25); }
+    .stage.Failed { border-color: var(--red); }
+    .stage-title { font-weight: 700; font-size: 0.9rem; margin-bottom: 6px; display: flex; justify-content: space-between; }
+    .pill { display: inline-block; font-size: 0.72rem; padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,0.06); margin: 2px 4px 2px 0; color: var(--muted); }
+    .feed { max-height: 360px; overflow-y: auto; font-family: ui-monospace, Consolas, monospace; font-size: 0.78rem; }
+    .feed-item { padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,0.05); }
+    .feed-type { color: var(--blue); font-weight: 600; }
+    .agent-card { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-bottom: 8px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+    pre { background: #090d16; border: 1px solid var(--border); border-radius: 8px; padding: 12px; overflow: auto; max-height: 360px; font-size: 0.8rem; white-space: pre-wrap; }
+    .active-banner { background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.4); padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; font-size: 0.85rem; display: none; }
+    .active-banner.visible { display: block; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">🔥 Fénix AI SDLC <span style="color:var(--muted);font-weight:400">Mission Control</span></div>
+    <div style="display:flex;gap:8px;align-items:center">
+      <span id="wsBadge" class="badge">Workspace...</span>
+      <span id="sseBadge" class="badge live">● LIVE</span>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <label style="font-size:0.8rem;color:var(--muted)">Provider:</label>
+    <select id="providerSelect"></select>
+    <label style="font-size:0.8rem;color:var(--muted)">Evento WDL:</label>
+    <select id="eventSelect"></select>
+    <label style="font-size:0.8rem;color:var(--muted)">FDL:</label>
+    <select id="fdlSelect"></select>
+    <label style="font-size:0.8rem;color:var(--muted)"><input type="checkbox" id="autoApprove" /> Auto-aprobar gates</label>
+    <button onclick="emitEvent()">▶ Ejecutar Pipeline</button>
+    <button class="secondary" onclick="generateCode(false)">⚙ Preview Código</button>
+    <button class="secondary" onclick="generateCode(true)">💾 Escribir Código</button>
+    <button class="secondary" onclick="refreshStatus()">↻</button>
+  </div>
+
+  <main>
+    <div>
+      <div id="activeBanner" class="active-banner"></div>
+
+      <div id="gateBanner" class="gate-banner">
+        <div style="font-weight:700;margin-bottom:6px">⏸ Gate de Aprobación Humana Pendiente</div>
+        <div id="gateDetails" style="font-size:0.85rem;color:var(--muted);margin-bottom:10px"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <input type="text" id="approverInput" placeholder="Tu rol (ej. SolutionArchitect)" />
+          <input type="text" id="commentInput" placeholder="Comentario opcional..." style="flex:1" />
+          <button class="approve" onclick="approveGate()">✓ Aprobar y Continuar</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Flujo del Pipeline (DAG)</h2>
+        <div id="dagContainer" class="dag">
+          <div style="color:var(--muted);font-size:0.85rem">Haz clic en "▶ Ejecutar Pipeline" para ver el flujo en vivo.</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Artefactos y Código Generado</h2>
+        <div id="artifactTabs" class="tabs"></div>
+        <pre id="artifactViewer">Selecciona un artefacto para inspeccionarlo.</pre>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>Actividad en Vivo (EventBus SSE)</h2>
+        <div id="feedContainer" class="feed"></div>
+      </div>
+
+      <div class="card">
+        <h2>Agentes Disponibles</h2>
+        <div id="agentsContainer"></div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    let currentStatus = null;
+
+    async function refreshStatus() {
+      const res = await fetch('/api/status');
+      currentStatus = await res.json();
+      render(currentStatus);
+    }
+
+    function render(st) {
+      const ws = st.workspace || {};
+      document.getElementById('wsBadge').textContent = `${ws.dir || ''} (${ws.version_token || 'n/a'})`;
+
+      const activeBanner = document.getElementById('activeBanner');
+      if (st.running) {
+        activeBanner.className = 'active-banner visible';
+        activeBanner.textContent = `🔵 Ejecutando: Stage "${st.active_stage || '...'}" — Processor: ${st.active_proc || '...'}`;
+      } else {
+        activeBanner.className = 'active-banner';
+      }
+
+      // Providers dropdown
+      const provSel = document.getElementById('providerSelect');
+      if (provSel.options.length === 0 && st.providers) {
+        st.providers.forEach(p => {
+          const opt = document.createElement('option');
+          opt.value = p.Name;
+          opt.textContent = `${p.Available ? '✓' : '✗'} ${p.Name} (${p.Mode})`;
+          if (p.Name === st.active_provider) opt.selected = true;
+          provSel.appendChild(opt);
+        });
+      }
+
+      // Events dropdown
+      const evSel = document.getElementById('eventSelect');
+      if (evSel.options.length === 0 && ws.events) {
+        ws.events.forEach(ev => {
+          const opt = document.createElement('option');
+          opt.value = ev; opt.textContent = ev;
+          evSel.appendChild(opt);
+        });
+      }
+
+      // FDL dropdown
+      const fdlSel = document.getElementById('fdlSelect');
+      if (fdlSel.options.length === 0 && ws.fdl_files) {
+        ws.fdl_files.forEach(f => {
+          const opt = document.createElement('option');
+          opt.value = f; opt.textContent = f;
+          fdlSel.appendChild(opt);
+        });
+      }
+
+      // Pending Gate banner
+      const gateBanner = document.getElementById('gateBanner');
+      const rep = st.last_report;
+      if (rep && rep.status === 'Suspended' && rep.pending_gate) {
+        gateBanner.className = 'gate-banner visible';
+        document.getElementById('gateDetails').textContent =
+          `Stage "${rep.pending_gate.stage_name}" pausado en gate "${rep.pending_gate.gate_name}". Aprobadores: ${(rep.pending_gate.approvers || []).join(', ')}`;
+        if (!document.getElementById('approverInput').value && rep.pending_gate.approvers?.length) {
+          document.getElementById('approverInput').value = rep.pending_gate.approvers[0];
+        }
+      } else {
+        gateBanner.className = 'gate-banner';
+      }
+
+      // DAG Stages
+      const dag = document.getElementById('dagContainer');
+      if (rep && rep.stages && rep.stages.length > 0) {
+        dag.innerHTML = rep.stages.map(s => {
+          const procs = (s.processors || []).map(p => `<span class="pill">${p.processor_name} (${p.status})</span>`).join('');
+          const fanout = s.fanout_strategy ? `<div class="pill">fanout: ${s.fanout_strategy}</div>` : '';
+          const gate = s.gate ? `<div class="pill">gate: ${s.gate.approved ? '✓ ' + s.gate.approved_by : '⏸ pending'}</div>` : '';
+          return `<div class="stage ${s.status}">
+            <div class="stage-title"><span>${s.stage_name}</span><span>${s.status}</span></div>
+            ${fanout}${procs}${gate}
+          </div>`;
+        }).join('');
+      }
+
+      // Artifacts tabs
+      const tabs = document.getElementById('artifactTabs');
+      tabs.innerHTML = (st.artifacts || []).map(name =>
+        `<button class="secondary" onclick="loadArtifact('${name}')">${name}</button>`
+      ).join('');
+
+      // Live Feed
+      const feed = document.getElementById('feedContainer');
+      feed.innerHTML = (st.feed || []).slice().reverse().map(ev =>
+        `<div class="feed-item"><span class="feed-type">${ev.type}</span> ${JSON.stringify(ev.payload || {})}</div>`
+      ).join('');
+
+      // Agents
+      const agentsEl = document.getElementById('agentsContainer');
+      agentsEl.innerHTML = (st.agents || []).map(a =>
+        `<div class="agent-card"><strong>${a.Name}</strong> <span class="badge">${a.Role} v${a.Version}</span><div style="font-size:0.8rem;color:var(--muted);margin-top:4px">${a.Mission || ''}</div></div>`
+      ).join('') || '<div style="color:var(--muted);font-size:0.85rem">Sin agentes en fenix-system/agents</div>';
+    }
+
+    async function emitEvent() {
+      await fetch('/api/emit', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          event: document.getElementById('eventSelect').value,
+          fdl_path: document.getElementById('fdlSelect').value,
+          provider: document.getElementById('providerSelect').value,
+          auto_approve: document.getElementById('autoApprove').checked
+        })
+      });
+      setTimeout(refreshStatus, 250);
+    }
+
+    async function approveGate() {
+      await fetch('/api/approve', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          approved_by: document.getElementById('approverInput').value,
+          comment: document.getElementById('commentInput').value,
+          provider: document.getElementById('providerSelect').value,
+          auto_approve: document.getElementById('autoApprove').checked
+        })
+      });
+      setTimeout(refreshStatus, 250);
+    }
+
+    async function generateCode(apply) {
+      const res = await fetch('/api/generate', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          fdl_path: document.getElementById('fdlSelect').value,
+          provider: document.getElementById('providerSelect').value,
+          apply
+        })
+      });
+      const data = await res.json();
+      document.getElementById('artifactViewer').textContent = JSON.stringify(data, null, 2);
+      refreshStatus();
+    }
+
+    async function loadArtifact(name) {
+      const res = await fetch('/api/artifact?name=' + encodeURIComponent(name));
+      const data = await res.json();
+      document.getElementById('artifactViewer').textContent = data.content || data.error || '';
+    }
+
+    // Connect live SSE stream
+    const es = new EventSource('/api/events');
+    es.onmessage = () => refreshStatus();
+    es.onerror = () => { document.getElementById('sseBadge').textContent = '○ RECONNECTING'; };
+    es.onopen = () => { document.getElementById('sseBadge').textContent = '● LIVE'; };
+
+    refreshStatus();
+  </script>
+</body>
+</html>

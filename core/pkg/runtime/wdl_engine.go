@@ -88,12 +88,17 @@ type WorkflowRunReport struct {
 	ArtifactPath   string                 `json:"artifact_path,omitempty"`
 }
 
+// StageEventSink receives real-time lifecycle events emitted during WDL pipeline execution
+// (used by the EventBus and Web Dashboard SSE stream per ADR-0019).
+type StageEventSink func(eventType string, payload map[string]any)
+
 // WDLEngine orchestrates WDL Workflows, Pipelines (DAG), and Stages (Fan-Out / Gates) per SPEC-103.
 type WDLEngine struct {
 	kernel      *kernel.FenixKernel
 	registry    *ProcessorRegistry
 	gateHandler GateHandler
 	outDir      string
+	eventSink   StageEventSink
 }
 
 // NewWDLEngine creates a new WDL Pipeline Engine.
@@ -112,6 +117,18 @@ func NewWDLEngine(k *kernel.FenixKernel, registry *ProcessorRegistry, gateHandle
 func (e *WDLEngine) WithOutputDir(dir string) *WDLEngine {
 	e.outDir = dir
 	return e
+}
+
+// WithEventSink attaches a callback to observe live stage/processor/gate lifecycle events.
+func (e *WDLEngine) WithEventSink(sink StageEventSink) *WDLEngine {
+	e.eventSink = sink
+	return e
+}
+
+func (e *WDLEngine) emitEvent(eventType string, payload map[string]any) {
+	if e.eventSink != nil {
+		e.eventSink(eventType, payload)
+	}
 }
 
 // SelectPipeline picks the pipeline matching pipelineName, eventName, or the first pipeline.
@@ -202,6 +219,13 @@ func (e *WDLEngine) executePipelineWithState(
 		}
 		stageInput.UpstreamArtifactIDs = upstreamIDs
 
+		e.emitEvent("stage.started", map[string]any{
+			"workflow": workflowName,
+			"pipeline": pipeline.Name,
+			"stage":    stage.Name,
+			"depends":  stage.Dependencies,
+		})
+
 		stageRec, stageErr := e.executeStage(ctx, stage, stageInput)
 		report.Stages = append(report.Stages, stageRec)
 
@@ -216,6 +240,10 @@ func (e *WDLEngine) executePipelineWithState(
 		}
 
 		if stageErr != nil {
+			e.emitEvent("stage.failed", map[string]any{
+				"stage": stage.Name,
+				"error": stageErr.Error(),
+			})
 			report.Status = "Failed"
 			report.CompletedAt = time.Now().UTC()
 			report.Duration = time.Since(start)
@@ -233,10 +261,21 @@ func (e *WDLEngine) executePipelineWithState(
 					Approvers: append([]string(nil), stage.Gate.Approvers...),
 				}
 			}
+			e.emitEvent("gate.suspended", map[string]any{
+				"stage":     stage.Name,
+				"gate":      report.PendingGate,
+				"approvers": stage.Gate.Approvers,
+			})
 			report.CompletedAt = time.Now().UTC()
 			report.Duration = time.Since(start)
 			return report, nil
 		}
+
+		e.emitEvent("stage.completed", map[string]any{
+			"stage":      stage.Name,
+			"duration":   stageRec.Duration.String(),
+			"processors": len(stageRec.Processors),
+		})
 	}
 
 	report.Status = "Completed"
@@ -244,6 +283,11 @@ func (e *WDLEngine) executePipelineWithState(
 	report.PendingGate = nil
 	report.CompletedAt = time.Now().UTC()
 	report.Duration = time.Since(start)
+	e.emitEvent("workflow.completed", map[string]any{
+		"workflow": workflowName,
+		"pipeline": pipeline.Name,
+		"duration": report.Duration.String(),
+	})
 	return report, nil
 }
 
@@ -312,6 +356,9 @@ func (e *WDLEngine) executeSingleProcessor(ctx context.Context, procNode *gramma
 	}
 
 	start := time.Now()
+	e.emitEvent("processor.started", map[string]any{
+		"processor": procNode.Name,
+	})
 	var lastErr error
 	var lastOut *ProcessorOutput
 	attempts := 0
@@ -339,6 +386,10 @@ func (e *WDLEngine) executeSingleProcessor(ctx context.Context, procNode *gramma
 	if lastErr != nil {
 		rec.Status = "Failed"
 		rec.Error = lastErr.Error()
+		e.emitEvent("processor.failed", map[string]any{
+			"processor": procNode.Name,
+			"error":     lastErr.Error(),
+		})
 		return rec, lastErr
 	}
 
@@ -355,6 +406,11 @@ func (e *WDLEngine) executeSingleProcessor(ctx context.Context, procNode *gramma
 			rec.PackageID = lastOut.Handle.PackageID
 		}
 	}
+	e.emitEvent("processor.completed", map[string]any{
+		"processor":   procNode.Name,
+		"artifact_id": rec.ArtifactID,
+		"duration":    rec.Duration.String(),
+	})
 	return rec, nil
 }
 
@@ -504,6 +560,7 @@ type WDLRunOptions struct {
 	OutDir       string
 	Provider     contracts.AIProvider
 	GateHandler  GateHandler
+	EventSink    StageEventSink
 }
 
 // RunWDL parses, validates, and executes a WDL workflow file end-to-end.
@@ -572,7 +629,7 @@ func RunWDL(ctx context.Context, opts WDLRunOptions) (*WorkflowRunReport, error)
 	defer k.Shutdown(ctx)
 
 	reg := NewProcessorRegistry(k, opts.Provider)
-	engine := NewWDLEngine(k, reg, opts.GateHandler).WithOutputDir(outDir)
+	engine := NewWDLEngine(k, reg, opts.GateHandler).WithOutputDir(outDir).WithEventSink(opts.EventSink)
 
 	report, runErr := engine.ExecutePipeline(ctx, wdlDoc.WorkflowName, pipeline, procInput)
 	if report != nil {
@@ -591,6 +648,7 @@ type ResumeOptions struct {
 	Comment         string
 	Provider        contracts.AIProvider
 	AutoApproveNext bool
+	EventSink       StageEventSink
 }
 
 // ResumeWDL loads a suspended workflow-run.json artifact, approves its pending gate,
@@ -693,7 +751,7 @@ func ResumeWDL(ctx context.Context, opts ResumeOptions) (*WorkflowRunReport, err
 	}
 
 	reg := NewProcessorRegistry(k, opts.Provider)
-	engine := NewWDLEngine(k, reg, gateHandler).WithOutputDir(outDir)
+	engine := NewWDLEngine(k, reg, gateHandler).WithOutputDir(outDir).WithEventSink(opts.EventSink)
 
 	report, runErr := engine.executePipelineWithState(ctx, wdlDoc.WorkflowName, pipeline, procInput, &prior)
 	if report != nil {

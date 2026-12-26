@@ -335,7 +335,7 @@ Fase 5: Integración & CLI
 - [x] Implementar `fenix run` y `fenix approve` (ejecuta Vertical Slice FDL o DAG WDL con gates)
 - [x] Implementar `fenix new` (wizard interactivo para crear proyecto, `product.fdl`, `workflow.wdl`, `fenix.json` y código inicial desde una idea)
 - [x] Implementar `fenix generate` (generación de código real con preview y `--apply` seguro contra path traversal)
-- [x] Implementar `fenix workspace`, `fenix emit`, `fenix agents`, `fenix providers` y `fenix lsp`
+- [x] Implementar `fenix workspace`, `fenix emit`, `fenix agents`, `fenix providers`, `fenix lsp` y `fenix ui` (Dashboard Web local en vivo con SSE — [ADR-0019](fenix-docs/adr/0019-web-dashboard-mission-control.md))
 
 ### Fase 5.2: AI Adapters & Suscripciones ✅ COMPLETADO
 - [x] Implementar `CLIBridgeAdapter` para suscripciones vía CLIs oficiales (`codex-cli`, `claude-cli`, `gemini-cli`, `custom-cli`) — [ADR-0018](fenix-docs/adr/0018-provider-auth-and-subscriptions.md)
