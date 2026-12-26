@@ -1,0 +1,29 @@
+# Processor Manifest (PMF) - SPEC-105
+processor DevelopmentProcessor
+
+version 1.0
+api 1.0
+
+dependencies
+    runtime >= 1.0
+    kernel >= 1.0
+
+capabilities
+    - reasoning
+    - code_generation
+    - transformation
+
+contracts
+    consumes
+        - ArchitectureIR
+    produces
+        - DevelopmentIR
+    guarantees
+        - DeterministicOutput
+        - ValidIR
+
+inference
+    profile balanced_coding
+        temperature 0.2
+        context large
+        stream true

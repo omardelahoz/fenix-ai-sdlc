@@ -1,0 +1,29 @@
+# Processor Manifest (PMF) - SPEC-105
+processor ArchitectureProcessor
+
+version 1.0
+api 1.0
+
+dependencies
+    runtime >= 1.0
+    kernel >= 1.0
+
+capabilities
+    - reasoning
+    - architecture
+    - validation
+
+contracts
+    consumes
+        - ProductIR
+    produces
+        - ArchitectureIR
+    guarantees
+        - DeterministicOutput
+        - ValidIR
+
+inference
+    profile high_reasoning
+        temperature 0.1
+        context large
+        stream false
