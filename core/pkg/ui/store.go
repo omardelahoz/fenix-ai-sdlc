@@ -117,6 +117,29 @@ func nextRequestID(reqType string, existing []RequirementRequest) string {
 	return fmt.Sprintf("%s-%03d", prefix, len(existing)+1)
 }
 
+func inferRequestType(title, description string) string {
+	text := strings.ToLower(title + " " + description)
+	bugKeywords := []string{"error", "bug", "falla", "fallo", "rompe", "roto", "crash", "fix", "corregir", "corrección", "arreglar", "no funciona", "problema", "incidencia", "doble cobro", "excepción", "500"}
+	for _, kw := range bugKeywords {
+		if strings.Contains(text, kw) {
+			return "bug"
+		}
+	}
+	refactorKeywords := []string{"refactor", "reorganizar", "limpiar código", "deuda técnica", "desacoplar", "modularizar", "migrar arquitectura"}
+	for _, kw := range refactorKeywords {
+		if strings.Contains(text, kw) {
+			return "refactor"
+		}
+	}
+	impKeywords := []string{"mejorar", "mejora", "optimizar", "optimización", "rendimiento", "performance", "más rápido", "acelerar", "actualizar", "ajustar"}
+	for _, kw := range impKeywords {
+		if strings.Contains(text, kw) {
+			return "improvement"
+		}
+	}
+	return "feature"
+}
+
 func mapRequestTypeToEvent(reqType string, availableEvents []string) string {
 	prefer := "FeatureRequested"
 	switch strings.ToLower(strings.TrimSpace(reqType)) {

@@ -88,8 +88,8 @@ func TestUIServer_RequestsConfigAndHistory(t *testing.T) {
 		t.Fatalf("POST /api/config status = %d, want 200", cfgResp.StatusCode)
 	}
 
-	// 2. Submit a natural-language requirement
-	reqBody := bytes.NewBufferString(`{"type":"feature","title":"Implementar cancelación de reservas","description":"Permitir cancelar hasta 24h antes","priority":"high"}`)
+	// 2. Submit a natural-language requirement with automatic type inference
+	reqBody := bytes.NewBufferString(`{"type":"auto","title":"Corregir error de doble cobro al cancelar","description":"Al cancelar se cobra dos veces","priority":"high"}`)
 	reqResp, err := http.Post(ts.URL+"/api/requests", "application/json", reqBody)
 	if err != nil {
 		t.Fatalf("POST /api/requests failed: %v", err)
@@ -102,6 +102,10 @@ func TestUIServer_RequestsConfigAndHistory(t *testing.T) {
 	_ = json.NewDecoder(reqResp.Body).Decode(&created)
 	if created["status"] != "started" || created["request"] == nil {
 		t.Errorf("unexpected /api/requests response: %+v", created)
+	}
+	reqObj, _ := created["request"].(map[string]any)
+	if reqObj["type"] != "bug" {
+		t.Errorf("expected automatic inference to detect type=bug, got %v", reqObj["type"])
 	}
 
 	// 3. List requests & history endpoints respond 200

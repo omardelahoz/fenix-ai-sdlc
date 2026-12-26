@@ -131,6 +131,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/artifact", s.handleArtifact)
 	mux.HandleFunc("/api/projects", s.handleProjects)
 	mux.HandleFunc("/api/projects/select", s.handleProjectSelect)
+	mux.HandleFunc("/api/agents", s.handleAgents)
+	mux.HandleFunc("/api/policies", s.handlePolicies)
 	mux.HandleFunc("/api/requests", s.handleRequests)
 	mux.HandleFunc("/api/history", s.handleHistory)
 	mux.HandleFunc("/api/config", s.handleConfig)
@@ -310,8 +312,8 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	if s.db != nil {
 		dbPath = s.db.Path()
 		projectsList, _ = s.db.ListProjects()
-		reqsCopy, _ = s.db.ListRequests("")
-		histCopy, _ = s.db.ListExecutions("", 50)
+		reqsCopy, _ = s.db.ListRequests(activeProjID)
+		histCopy, _ = s.db.ListExecutions(activeProjID, 50)
 		appCopy, _ = s.db.ListApprovals("", 50)
 	}
 
@@ -771,6 +773,217 @@ func (s *Server) switchActiveProject(proj *storage.Project) {
 	})
 }
 
+func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
+	s.mu.RLock()
+	wsDir := s.workspaceDir
+	s.mu.RUnlock()
+
+	switch r.Method {
+	case http.MethodGet:
+		list, _ := agents.LoadLayeredAgents(s.agentsDir, filepath.Join(wsDir, ".fenix", "agents"))
+		writeJSON(w, http.StatusOK, map[string]any{"agents": list})
+		return
+
+	case http.MethodPost:
+		var body struct {
+			ID          string `json:"id"`
+			Name        string `json:"name"`
+			Role        string `json:"role"`
+			Level       string `json:"level"`
+			Mission     string `json:"mission"`
+			Behavior    string `json:"behavior"`
+			Skills      string `json:"skills"`
+			Constraints string `json:"constraints"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		if strings.TrimSpace(body.Name) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "agent name is required"})
+			return
+		}
+		id := strings.ToLower(strings.TrimSpace(body.ID))
+		if id == "" {
+			id = strings.ReplaceAll(strings.ToLower(strings.TrimSpace(body.Name)), " ", "-")
+		}
+		id = strings.Map(func(r rune) rune {
+			if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' {
+				return r
+			}
+			return '-'
+		}, id)
+		id = strings.Trim(id, "-")
+		if id == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid agent id"})
+			return
+		}
+		if body.Role == "" {
+			body.Role = "specialist"
+		}
+		if body.Level == "" {
+			body.Level = "specialist"
+		}
+		if body.Mission == "" {
+			body.Mission = "Deliver high-quality artifacts aligned with project standards."
+		}
+
+		agentDir := filepath.Join(wsDir, ".fenix", "agents", id)
+		if err := os.MkdirAll(agentDir, 0o755); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+
+		forbiddenLines := ""
+		for _, line := range strings.Split(body.Constraints, ",") {
+			if t := strings.TrimSpace(line); t != "" {
+				forbiddenLines += "    - " + t + "\n"
+			}
+		}
+		if forbiddenLines == "" {
+			forbiddenLines = "    - SkipValidation\n"
+		}
+
+		agentMD := fmt.Sprintf(`---
+id: %s
+name: %s
+version: 1.0.0
+role: %s
+level: %s
+owner: Workspace Team
+description: >
+  %s
+mission: >
+  %s
+priority: normal
+tags:
+  - %s
+  - custom
+constraints:
+  forbidden:
+%s---
+
+# %s
+
+%s
+`, id, body.Name, body.Role, body.Level, body.Mission, body.Mission, body.Role, forbiddenLines, body.Name, body.Mission)
+
+		behaviorMD := "# System Prompt\n\n" + strings.TrimSpace(body.Behavior) + "\n"
+		if strings.TrimSpace(body.Behavior) == "" {
+			behaviorMD = fmt.Sprintf("# System Prompt\n\nYou are %s (%s). %s\n", body.Name, body.Role, body.Mission)
+		}
+		skillsMD := "---\nskills:\n"
+		for _, sk := range strings.Split(body.Skills, ",") {
+			if t := strings.TrimSpace(sk); t != "" {
+				skillsMD += "  - " + t + "\n"
+			}
+		}
+		if skillsMD == "---\nskills:\n" {
+			skillsMD += "  - AnalyzeContext\n  - ProduceDeliverable\n"
+		}
+		skillsMD += "---\n"
+
+		files := map[string]string{
+			"agent.md":      agentMD,
+			"behavior.md":   behaviorMD,
+			"skills.md":     skillsMD,
+			"checklist.md":  fmt.Sprintf("# %s Checklist\n\n- [ ] Requirements verified\n- [ ] Outputs complete\n", body.Name),
+			"validators.md": "---\nvalidators:\n  after:\n    - DeliverableExistsValidator\n---\n",
+			"examples.md":   fmt.Sprintf("# %s Examples\n\nAdd concrete examples of expected outputs here.\n", body.Name),
+		}
+		for fname, content := range files {
+			if err := os.WriteFile(filepath.Join(agentDir, fname), []byte(content), 0o644); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+		}
+
+		s.broadcast("agent.created", map[string]any{"id": id, "name": body.Name, "dir": agentDir})
+		writeJSON(w, http.StatusCreated, map[string]any{"status": "created", "id": id, "path": agentDir})
+		return
+
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func (s *Server) handlePolicies(w http.ResponseWriter, r *http.Request) {
+	s.mu.RLock()
+	wsDir := s.workspaceDir
+	s.mu.RUnlock()
+
+	switch r.Method {
+	case http.MethodGet:
+		list, _ := policies.LoadLayeredPolicies(filepath.Join("fenix-system", "policies"), filepath.Join(wsDir, ".fenix", "policies"))
+		writeJSON(w, http.StatusOK, map[string]any{"policies": list})
+		return
+
+	case http.MethodPost:
+		var body struct {
+			ID        string `json:"id"`
+			Name      string `json:"name"`
+			Severity  string `json:"severity"`
+			AppliesTo string `json:"applies_to"`
+			Content   string `json:"content"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		if strings.TrimSpace(body.Name) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "policy name is required"})
+			return
+		}
+		id := strings.ToLower(strings.TrimSpace(body.ID))
+		if id == "" {
+			id = strings.ReplaceAll(strings.ToLower(strings.TrimSpace(body.Name)), " ", "-")
+		}
+		id = strings.Map(func(r rune) rune {
+			if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' {
+				return r
+			}
+			return '-'
+		}, id)
+		id = strings.Trim(id, "-")
+		if id == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid policy id"})
+			return
+		}
+		if body.Severity == "" {
+			body.Severity = "required"
+		}
+		rolesYaml := ""
+		for _, role := range strings.Split(body.AppliesTo, ",") {
+			if t := strings.TrimSpace(role); t != "" {
+				rolesYaml += "  - " + t + "\n"
+			}
+		}
+		if rolesYaml == "" {
+			rolesYaml = "  - all\n"
+		}
+
+		polDir := filepath.Join(wsDir, ".fenix", "policies")
+		if err := os.MkdirAll(polDir, 0o755); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		polPath := filepath.Join(polDir, id+".md")
+		md := fmt.Sprintf("---\nid: %s\nname: %s\nversion: 1.0.0\nseverity: %s\napplies_to:\n%s---\n\n# %s\n\n%s\n",
+			id, body.Name, body.Severity, rolesYaml, body.Name, strings.TrimSpace(body.Content))
+		if err := os.WriteFile(polPath, []byte(md), 0o644); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+
+		s.broadcast("policy.created", map[string]any{"id": id, "name": body.Name, "path": polPath})
+		writeJSON(w, http.StatusCreated, map[string]any{"status": "created", "id": id, "path": polPath})
+		return
+
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
 func (s *Server) handleRequests(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -799,8 +1012,8 @@ func (s *Server) handleRequests(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "title is required"})
 			return
 		}
-		if body.Type == "" {
-			body.Type = "feature"
+		if strings.TrimSpace(body.Type) == "" || strings.EqualFold(body.Type, "auto") {
+			body.Type = inferRequestType(body.Title, body.Description)
 		}
 		if body.Priority == "" {
 			body.Priority = "medium"
