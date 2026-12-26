@@ -235,17 +235,15 @@ Fase 5: Integración & CLI
 
 ---
 
-## 🏠 Fase 4: Compiler Host (SPEC-400)
+## 🏠 Fase 4: Compiler Host (SPEC-400) 🟡 EN PROGRESO
 
 **Objetivo:** Implementar el host que orquesta todo el sistema.
 
-### Fase 4.1: Workspace Model
-- [ ] Implementar `Workspace`
-- [ ] Implementar `Project`
-- [ ] Implementar `Module`
-- [ ] Implementar `Document`
-- [ ] Implementar `DependencyGraph`
-- [ ] Implementar version tokens
+### Fase 4.1: Workspace Model ✅ COMPLETADO (BASE)
+- [x] Implementar `Workspace` con descubrimiento automático de `.fdl`/`.wdl`/`.pmf` (`core/pkg/host/workspace.go`)
+- [x] Implementar `VersionToken` determinista por SHA-256 del contenido del workspace
+- [x] Indexar triggers WDL (`TriggerBinding`) y exponer `fenix workspace [dir]`
+- [ ] Implementar `Project`, `Module` y grafo de dependencias multi-proyecto
 
 **Especificaciones:** [SPEC-401](fenix-docs/spec/series-400/401-workspace-model.md)
 
@@ -276,11 +274,10 @@ Fase 5: Integración & CLI
 
 **Especificaciones:** [SPEC-404](fenix-docs/spec/series-400/404-task-execution-engine.md)
 
-### Fase 4.5: Event Bus
-- [ ] Implementar `EventBus`
-- [ ] Implementar pub/sub
-- [ ] Implementar topic routing
-- [ ] Implementar QoS policies
+### Fase 4.5: Event Bus ✅ COMPLETADO (BASE)
+- [x] Implementar `EventBus` thread-safe con pub/sub, topic routing y wildcard `"*"` (`core/pkg/host/eventbus.go`)
+- [x] Implementar `EventJournal` en memoria (`History()`) y disparo automático de WDL (`CompilerHost.Emit` + `fenix emit`)
+- [ ] Implementar políticas QoS persistentes y dead-letter queue
 
 **Especificaciones:** [SPEC-405](fenix-docs/spec/series-400/405-event-bus.md)
 
@@ -426,8 +423,8 @@ Fase 5: Integración & CLI
 | **Fase 1: Kernel** | 🟢 Completada (incluye ejecución real con `TaskExecutor`) | 95% |
 | **Fase 2: Language System** | 🟢 Lexer + Gramáticas + Binder + Contratos WDL↔PMF + Golden tests | 85% |
 | **Fase 3: Engineering Runtime** | 🟢 Completada (4 Core Processors + `WDLEngine` DAG/fanout/gates/resume + Cache SHA-256) | 95% |
-| **Fase 4: Compiler Host** | 🔴 No iniciado | 0% |
-| **Fase 5: Integración & CLI** | 🟢 CLI completo + 9 Providers (Suscripciones/Local/API) + Servidor LSP | 95% |
+| **Fase 4: Compiler Host** | 🟡 `Workspace` + `VersionToken` + `EventBus` + `CompilerHost.Emit` | 30% |
+| **Fase 5: Integración & CLI** | 🟢 CLI completo + 10 Providers (Suscripciones/Local/API) + Servidor LSP | 95% |
 | **Fase 6: Polish** | 🟡 CI con GitHub Actions configurado | 15% |
 
 **Estado General:** 🟡 **Vertical Slice End-to-End operativo (`fenix validate` / `build` / `run`); listo para WDL Pipeline Engine (DAG + fan-out) y cache por hash**
