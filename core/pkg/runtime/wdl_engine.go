@@ -2,9 +2,11 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -61,16 +63,29 @@ type StageExecutionRecord struct {
 	Duration       time.Duration              `json:"duration"`
 }
 
-// WorkflowRunReport summarizes a full WDL pipeline execution.
+// PendingGateInfo records details of a gate that suspended the pipeline.
+type PendingGateInfo struct {
+	StageName string   `json:"stage_name"`
+	GateName  string   `json:"gate_name"`
+	Timeout   string   `json:"timeout,omitempty"`
+	Approvers []string `json:"approvers,omitempty"`
+}
+
+// WorkflowRunReport summarizes a full WDL pipeline execution and supports suspension/resume.
 type WorkflowRunReport struct {
-	WorkflowName string                 `json:"workflow_name"`
-	PipelineName string                 `json:"pipeline_name"`
-	Status       string                 `json:"status"` // Completed, Suspended, Failed
-	StartedAt    time.Time              `json:"started_at"`
-	CompletedAt  time.Time              `json:"completed_at"`
-	Duration     time.Duration          `json:"duration"`
-	Stages       []StageExecutionRecord `json:"stages"`
-	ArtifactPath string                 `json:"artifact_path,omitempty"`
+	WorkflowName   string                 `json:"workflow_name"`
+	PipelineName   string                 `json:"pipeline_name"`
+	WDLPath        string                 `json:"wdl_path,omitempty"`
+	FDLPath        string                 `json:"fdl_path,omitempty"`
+	Status         string                 `json:"status"` // Completed, Suspended, Failed
+	SuspendedStage string                 `json:"suspended_stage,omitempty"`
+	PendingGate    *PendingGateInfo       `json:"pending_gate,omitempty"`
+	StartedAt      time.Time              `json:"started_at"`
+	CompletedAt    time.Time              `json:"completed_at"`
+	Duration       time.Duration          `json:"duration"`
+	Stages         []StageExecutionRecord `json:"stages"`
+	StageArtifacts map[string][]string    `json:"stage_artifacts,omitempty"`
+	ArtifactPath   string                 `json:"artifact_path,omitempty"`
 }
 
 // WDLEngine orchestrates WDL Workflows, Pipelines (DAG), and Stages (Fan-Out / Gates) per SPEC-103.
@@ -78,6 +93,7 @@ type WDLEngine struct {
 	kernel      *kernel.FenixKernel
 	registry    *ProcessorRegistry
 	gateHandler GateHandler
+	outDir      string
 }
 
 // NewWDLEngine creates a new WDL Pipeline Engine.
@@ -90,6 +106,12 @@ func NewWDLEngine(k *kernel.FenixKernel, registry *ProcessorRegistry, gateHandle
 		registry:    registry,
 		gateHandler: gateHandler,
 	}
+}
+
+// WithOutputDir configures the directory where per-stage artifacts are persisted.
+func (e *WDLEngine) WithOutputDir(dir string) *WDLEngine {
+	e.outDir = dir
+	return e
 }
 
 // SelectPipeline picks the pipeline matching pipelineName, eventName, or the first pipeline.
@@ -124,12 +146,39 @@ func SelectPipeline(doc *grammar.WorkflowDocumentNode, pipelineName, eventName s
 
 // ExecutePipeline runs a WDL pipeline DAG respecting depends, fan-out strategies, retries, and gates.
 func (e *WDLEngine) ExecutePipeline(ctx context.Context, workflowName string, pipeline *grammar.PipelineNode, input ProcessorInput) (*WorkflowRunReport, error) {
+	return e.executePipelineWithState(ctx, workflowName, pipeline, input, nil)
+}
+
+func (e *WDLEngine) executePipelineWithState(
+	ctx context.Context,
+	workflowName string,
+	pipeline *grammar.PipelineNode,
+	input ProcessorInput,
+	prior *WorkflowRunReport,
+) (*WorkflowRunReport, error) {
 	start := time.Now()
 	report := &WorkflowRunReport{
-		WorkflowName: workflowName,
-		PipelineName: pipeline.Name,
-		Status:       "Running",
-		StartedAt:    start.UTC(),
+		WorkflowName:   workflowName,
+		PipelineName:   pipeline.Name,
+		Status:         "Running",
+		StartedAt:      start.UTC(),
+		StageArtifacts: make(map[string][]string),
+	}
+
+	completedStages := make(map[string]bool)
+	if prior != nil {
+		report.WDLPath = prior.WDLPath
+		report.FDLPath = prior.FDLPath
+		report.StartedAt = prior.StartedAt
+		for _, st := range prior.Stages {
+			if st.Status == "Completed" {
+				completedStages[st.StageName] = true
+				report.Stages = append(report.Stages, st)
+			}
+		}
+		for k, v := range prior.StageArtifacts {
+			report.StageArtifacts[k] = append([]string(nil), v...)
+		}
 	}
 
 	order, err := topologicalOrder(pipeline.Stages)
@@ -141,8 +190,30 @@ func (e *WDLEngine) ExecutePipeline(ctx context.Context, workflowName string, pi
 	}
 
 	for _, stage := range order {
-		stageRec, stageErr := e.executeStage(ctx, stage, input)
+		if completedStages[stage.Name] {
+			continue
+		}
+
+		// Chain upstream artifact IDs from dependency stages into this stage's ProcessorInput.
+		stageInput := input
+		var upstreamIDs []string
+		for _, dep := range stage.Dependencies {
+			upstreamIDs = append(upstreamIDs, report.StageArtifacts[dep]...)
+		}
+		stageInput.UpstreamArtifactIDs = upstreamIDs
+
+		stageRec, stageErr := e.executeStage(ctx, stage, stageInput)
 		report.Stages = append(report.Stages, stageRec)
+
+		var producedIDs []string
+		for _, pRec := range stageRec.Processors {
+			if pRec.ArtifactID != "" {
+				producedIDs = append(producedIDs, pRec.ArtifactID)
+			}
+		}
+		if len(producedIDs) > 0 {
+			report.StageArtifacts[stage.Name] = producedIDs
+		}
 
 		if stageErr != nil {
 			report.Status = "Failed"
@@ -153,6 +224,15 @@ func (e *WDLEngine) ExecutePipeline(ctx context.Context, workflowName string, pi
 
 		if stageRec.Status == "Suspended" {
 			report.Status = "Suspended"
+			report.SuspendedStage = stage.Name
+			if stage.Gate != nil {
+				report.PendingGate = &PendingGateInfo{
+					StageName: stage.Name,
+					GateName:  stage.Gate.Name,
+					Timeout:   stage.Gate.Timeout,
+					Approvers: append([]string(nil), stage.Gate.Approvers...),
+				}
+			}
 			report.CompletedAt = time.Now().UTC()
 			report.Duration = time.Since(start)
 			return report, nil
@@ -160,6 +240,8 @@ func (e *WDLEngine) ExecutePipeline(ctx context.Context, workflowName string, pi
 	}
 
 	report.Status = "Completed"
+	report.SuspendedStage = ""
+	report.PendingGate = nil
 	report.CompletedAt = time.Now().UTC()
 	report.Duration = time.Since(start)
 	return report, nil
@@ -264,6 +346,10 @@ func (e *WDLEngine) executeSingleProcessor(ctx context.Context, procNode *gramma
 	if lastOut != nil {
 		if lastOut.Artifact != nil {
 			rec.ArtifactID = lastOut.Artifact.ID
+			if e.outDir != "" {
+				filename := fmt.Sprintf("stage-%s.json", strings.ToLower(procNode.Name))
+				_, _ = ir.WriteArtifact(e.outDir, filename, lastOut.Artifact)
+			}
 		}
 		if lastOut.Handle != nil {
 			rec.PackageID = lastOut.Handle.PackageID
@@ -486,28 +572,150 @@ func RunWDL(ctx context.Context, opts WDLRunOptions) (*WorkflowRunReport, error)
 	defer k.Shutdown(ctx)
 
 	reg := NewProcessorRegistry(k, opts.Provider)
-	engine := NewWDLEngine(k, reg, opts.GateHandler)
+	engine := NewWDLEngine(k, reg, opts.GateHandler).WithOutputDir(outDir)
 
 	report, runErr := engine.ExecutePipeline(ctx, wdlDoc.WorkflowName, pipeline, procInput)
-
-	// Persist pipeline snapshot artifact even if suspended/completed.
 	if report != nil {
-		deps := []string{}
-		if procInput.SourceArtifact != nil {
-			deps = append(deps, procInput.SourceArtifact.ID)
-		}
-		if art, artErr := ir.NewArtifact(
-			"WorkflowRunReport",
-			"v1.0.0",
-			"Engine: fenix.wdl_pipeline_engine@1.0",
-			ir.ArtifactRelations{DependsOn: deps},
-			report,
-		); artErr == nil {
-			if p, wErr := ir.WriteArtifact(outDir, "workflow-run.json", art); wErr == nil {
-				report.ArtifactPath = p
-			}
-		}
+		report.WDLPath = opts.WDLPath
+		report.FDLPath = opts.FDLPath
+		persistWorkflowReport(outDir, procInput.SourceArtifact, report)
 	}
 
 	return report, runErr
+}
+
+// ResumeOptions configures resuming a suspended WDL workflow after human gate approval.
+type ResumeOptions struct {
+	ReportPath      string
+	ApprovedBy      string
+	Comment         string
+	Provider        contracts.AIProvider
+	AutoApproveNext bool
+}
+
+// ResumeWDL loads a suspended workflow-run.json artifact, approves its pending gate,
+// skips already-completed stages, and executes the remaining stages of the DAG.
+func ResumeWDL(ctx context.Context, opts ResumeOptions) (*WorkflowRunReport, error) {
+	if opts.ReportPath == "" {
+		opts.ReportPath = filepath.Join("_fenix", "artifacts", "workflow-run.json")
+	}
+
+	art, err := ir.ReadArtifact(opts.ReportPath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read workflow report %s: %w", opts.ReportPath, err)
+	}
+
+	payloadBytes, err := json.Marshal(art.Payload)
+	if err != nil {
+		return nil, err
+	}
+	var prior WorkflowRunReport
+	if err := json.Unmarshal(payloadBytes, &prior); err != nil {
+		return nil, fmt.Errorf("invalid workflow report payload: %w", err)
+	}
+
+	if prior.Status != "Suspended" {
+		return &prior, fmt.Errorf("workflow %q is in status %q, not Suspended", prior.WorkflowName, prior.Status)
+	}
+	if prior.WDLPath == "" {
+		return nil, fmt.Errorf("workflow report does not record WDLPath")
+	}
+
+	approver := opts.ApprovedBy
+	if approver == "" {
+		if prior.PendingGate != nil && len(prior.PendingGate.Approvers) > 0 {
+			approver = prior.PendingGate.Approvers[0]
+		} else {
+			approver = "human-approver"
+		}
+	}
+
+	// Mark the suspended stage as Completed with the recorded approval decision.
+	for i := range prior.Stages {
+		if prior.Stages[i].StageName == prior.SuspendedStage && prior.Stages[i].Status == "Suspended" {
+			prior.Stages[i].Status = "Completed"
+			prior.Stages[i].Gate = &GateDecision{
+				Approved:   true,
+				ApprovedBy: approver,
+				Comment:    opts.Comment,
+			}
+			break
+		}
+	}
+
+	valRes, err := parser.ValidateFile(prior.WDLPath)
+	if err != nil {
+		return nil, err
+	}
+	if valRes.HasErrors() {
+		return nil, fmt.Errorf("WDL validation failed for %s: %s", prior.WDLPath, valRes.Diagnostics[0].String())
+	}
+	wdlDoc := valRes.Node.(*grammar.WorkflowDocumentNode)
+	pipeline, err := SelectPipeline(wdlDoc, prior.PipelineName, "")
+	if err != nil {
+		return nil, err
+	}
+
+	outDir := filepath.Dir(opts.ReportPath)
+	var procInput ProcessorInput
+	if prior.FDLPath != "" {
+		buildRes, buildErr := RunBuild(prior.FDLPath, outDir)
+		if buildErr != nil {
+			return nil, buildErr
+		}
+		procInput = ProcessorInput{
+			SourceArtifact: buildRes.Artifact,
+			IR:             buildRes.EngineeringIR,
+		}
+	} else {
+		defaultIR := &ir.EngineeringIR{
+			SchemaVersion: "1.0",
+			Product:       ir.ProductIR{ID: "prod:workflow_" + wdlDoc.WorkflowName, Name: wdlDoc.WorkflowName},
+			Features:      []ir.FeatureIR{},
+			Dependencies:  []ir.DependencyEdge{},
+		}
+		defaultArt, artErr := ir.NewArtifact("EngineeringIR", "v1.0.0", "Engine: fenix.wdl_pipeline_engine@1.0", ir.ArtifactRelations{}, defaultIR)
+		if artErr != nil {
+			return nil, artErr
+		}
+		procInput = ProcessorInput{SourceArtifact: defaultArt, IR: defaultIR}
+	}
+
+	k := kernel.NewKernel()
+	if err := k.Initialize(ctx); err != nil {
+		return nil, fmt.Errorf("failed to initialize kernel: %w", err)
+	}
+	defer k.Shutdown(ctx)
+
+	gateHandler := SuspendOnGateHandler
+	if opts.AutoApproveNext {
+		gateHandler = AutoApproveGateHandler
+	}
+
+	reg := NewProcessorRegistry(k, opts.Provider)
+	engine := NewWDLEngine(k, reg, gateHandler).WithOutputDir(outDir)
+
+	report, runErr := engine.executePipelineWithState(ctx, wdlDoc.WorkflowName, pipeline, procInput, &prior)
+	if report != nil {
+		persistWorkflowReport(outDir, procInput.SourceArtifact, report)
+	}
+	return report, runErr
+}
+
+func persistWorkflowReport(outDir string, sourceArt *ir.EngineeringArtifact, report *WorkflowRunReport) {
+	deps := []string{}
+	if sourceArt != nil && sourceArt.ID != "" {
+		deps = append(deps, sourceArt.ID)
+	}
+	if art, artErr := ir.NewArtifact(
+		"WorkflowRunReport",
+		"v1.0.0",
+		"Engine: fenix.wdl_pipeline_engine@1.0",
+		ir.ArtifactRelations{DependsOn: deps},
+		report,
+	); artErr == nil {
+		if p, wErr := ir.WriteArtifact(outDir, "workflow-run.json", art); wErr == nil {
+			report.ArtifactPath = p
+		}
+	}
 }

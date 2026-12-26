@@ -34,7 +34,10 @@ func NewProcessorRegistry(k *kernel.FenixKernel, provider contracts.AIProvider) 
 		},
 	}
 
+	reg.Register("DiscoveryProcessor", NewDiscoveryProcessor(k, provider))
+	reg.Register("RequirementsProcessor", NewRequirementsProcessor(k, provider))
 	reg.Register("ArchitectureProcessor", NewArchitectureProcessor(k, provider))
+	reg.Register("DevelopmentProcessor", NewDevelopmentProcessor(k, provider))
 	return reg
 }
 
