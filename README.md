@@ -123,7 +123,7 @@ Fénix separates the execution engine from AI providers (`contracts.AIProvider`)
 
 | Mode | Providers | How It Authenticates | Best For |
 |------|-----------|----------------------|----------|
-| **Subscriptions (CLI Bridge)** | `codex-cli`, `claude-cli`, `gemini-cli`, `custom-cli` | Official CLI OAuth session (`codex login`, `claude login`, `gemini`) | Daily local development with ChatGPT Plus/Pro, Claude Pro/Max, or Gemini subscriptions — **no API key needed** |
+| **Subscriptions (CLI Bridge)** | `antigravity-cli`, `codex-cli`, `claude-cli`, `gemini-cli`, `custom-cli` | Official CLI OAuth session (`agy login`, `codex login`, `claude login`, `gemini`) | Daily local development with Antigravity, ChatGPT Plus/Pro, Claude Pro/Max, or Gemini subscriptions — **no API key needed** |
 | **Local LLMs** | `ollama` | Localhost (no credentials) | Free, private, offline execution |
 | **API Keys (HTTP)** | `claude`, `openai`, `gemini`, `antigravity` | Env vars (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`) | CI/CD pipelines & headless servers |
 | **Dry Run** | `dry-run` | Deterministic offline engine | Testing & validation without LLM calls |
@@ -135,7 +135,7 @@ Fénix separates the execution engine from AI providers (`contracts.AIProvider`)
 go run ./cmd/fenix providers
 
 # 2. Set your default subscription provider (saved in ~/.fenix/config.json or ./fenix.json)
-go run ./cmd/fenix providers use codex-cli --global   # or claude-cli / gemini-cli
+go run ./cmd/fenix providers use antigravity-cli --global   # or codex-cli / claude-cli / gemini-cli
 
 # 3. Run Fénix using your subscription automatically (no --provider flag or API key needed)
 go run ./cmd/fenix run fenix-examples/fdl/todo-app.fdl

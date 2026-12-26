@@ -71,6 +71,19 @@ func NewGeminiCLIAdapter(model string) *CLIBridgeAdapter {
 	})
 }
 
+// NewAntigravityCLIAdapter returns a preset CLIBridgeAdapter for Google Antigravity CLI (agy).
+func NewAntigravityCLIAdapter(model string) *CLIBridgeAdapter {
+	return NewCLIBridgeAdapter(&contracts.CLIBridgeConfig{
+		Name:      "antigravity-cli",
+		Binary:    "agy",
+		Args:      []string{"-p", "--disable-slash-commands", "--output-format", "text"},
+		Model:     model,
+		ModelFlag: "--model",
+		Timeout:   180,
+		LoginHint: "agy login",
+	})
+}
+
 func (a *CLIBridgeAdapter) ProviderName() string { return a.config.Name }
 
 func (a *CLIBridgeAdapter) AvailableModels() []string {

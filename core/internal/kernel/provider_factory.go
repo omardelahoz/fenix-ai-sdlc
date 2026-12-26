@@ -79,6 +79,15 @@ func (f *ProviderFactory) CreateProvider(providerName string, config interface{}
 		}
 		return NewGeminiCLIAdapter(""), nil
 
+	case "antigravity-cli", "agy-cli":
+		if cfg, ok := config.(*contracts.CLIBridgeConfig); ok && cfg != nil {
+			if cfg.Binary == "" {
+				return NewAntigravityCLIAdapter(cfg.Model), nil
+			}
+			return NewCLIBridgeAdapter(cfg), nil
+		}
+		return NewAntigravityCLIAdapter(""), nil
+
 	case "custom-cli":
 		cliConfig, ok := config.(*contracts.CLIBridgeConfig)
 		if !ok || cliConfig == nil {
@@ -107,6 +116,7 @@ func (f *ProviderFactory) CreateProviderFromExecutionPackage(pkg *contracts.Exec
 // ListAvailableProviders returns a list of all available providers.
 func (f *ProviderFactory) ListAvailableProviders() []string {
 	return []string{
+		"antigravity-cli",
 		"codex-cli",
 		"claude-cli",
 		"gemini-cli",

@@ -17,10 +17,11 @@ Fénix Runtime (Kernel)
 CLIBridgeAdapter   OllamaAdapter   HTTP Adapters (Claude, OpenAI, Gemini, Antigravity)
 (Suscripciones)      (Local)             (API Keys / CI)
     │
-    ├─→ codex-cli  (ChatGPT Plus/Pro — codex login)
-    ├─→ claude-cli (Claude Pro/Max  — claude login)
-    ├─→ gemini-cli (Google / Gemini — gemini)
-    └─→ custom-cli (cualquier CLI en fenix.json)
+    ├─→ antigravity-cli (Google Antigravity — agy login)
+    ├─→ codex-cli       (ChatGPT Plus/Pro   — codex login)
+    ├─→ claude-cli      (Claude Pro/Max     — claude login)
+    ├─→ gemini-cli      (Google / Gemini    — gemini)
+    └─→ custom-cli      (cualquier CLI en fenix.json)
 ```
 
 ## 🔑 Modo 1: Suscripciones (CLI Bridge — Recomendado en Local)
@@ -32,9 +33,10 @@ Fénix delega la autenticación al CLI oficial instalado y autenticado en tu má
 fenix providers
 
 # Configurar tu suscripción como provider por defecto
-fenix providers use codex-cli --global     # ChatGPT Plus/Pro
-fenix providers use claude-cli --global    # Claude Pro/Max
-fenix providers use gemini-cli --global    # Google / Gemini
+fenix providers use antigravity-cli --global  # Google Antigravity (agy)
+fenix providers use codex-cli --global        # ChatGPT Plus/Pro
+fenix providers use claude-cli --global       # Claude Pro/Max
+fenix providers use gemini-cli --global       # Google / Gemini
 
 # Ejecutar sin pasar API keys
 fenix run fenix-examples/fdl/todo-app.fdl

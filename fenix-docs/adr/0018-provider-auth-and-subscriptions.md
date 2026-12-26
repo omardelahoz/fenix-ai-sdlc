@@ -18,7 +18,7 @@ Fénix adopts a **4-Mode Provider Transport & Authentication Model**, all unifie
 
 | Mode | Providers | Authentication | Intended Use |
 |------|-----------|----------------|--------------|
-| **`subscription-cli`** | `codex-cli`, `claude-cli`, `gemini-cli`, `custom-cli` | Official CLI OAuth/subscription session (`codex login`, `claude login`, `gemini`) | Daily local development using existing AI subscriptions |
+| **`subscription-cli`** | `antigravity-cli`, `codex-cli`, `claude-cli`, `gemini-cli`, `custom-cli` | Official CLI OAuth/subscription session (`agy login`, `codex login`, `claude login`, `gemini`) | Daily local development using existing AI subscriptions |
 | **`local`** | `ollama` | None (localhost) | Free, private, offline execution |
 | **`api-key`** | `claude`, `openai`, `gemini`, `antigravity` | Environment variables (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`) | CI/CD, servers, headless automation |
 | **`dry-run`** | `dry-run` | None (deterministic) | Automated tests and validation without an LLM |
@@ -33,10 +33,11 @@ Fénix adopts a **4-Mode Provider Transport & Authentication Model**, all unifie
 
 ### Built-in Presets
 
+- **`antigravity-cli`** (alias `agy-cli`): `agy -p --disable-slash-commands --output-format text` (optional `--model <model>`) — Google Antigravity
 - **`codex-cli`**: `codex exec -` (optional `--model <model>`) — ChatGPT Plus/Pro
 - **`claude-cli`**: `claude -p` (optional `--model <model>`) — Claude Pro/Max
 - **`gemini-cli`**: `gemini -p ""` (optional `-m <model>`) — Google / Gemini CLI
-- **`custom-cli`**: configurable `binary`, `args`, `model_flag` in `fenix.json` or `~/.fenix/config.json` (supports `agy` or any future CLI without modifying Go code).
+- **`custom-cli`**: configurable `binary`, `args`, `model_flag` in `fenix.json` or `~/.fenix/config.json` (supports any future CLI without modifying Go code).
 
 ### Provider Resolution Precedence
 

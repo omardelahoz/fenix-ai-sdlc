@@ -109,6 +109,7 @@ func ResolveProviderName(flagProvider, flagModel string) (providerName, model, s
 // subscription CLIs, local runtimes, and API-key providers are ready to use.
 func DetectProviders() []ProviderStatus {
 	return []ProviderStatus{
+		detectBinary("antigravity-cli", "subscription-cli", "agy", "Google Antigravity CLI (agy login)"),
 		detectBinary("codex-cli", "subscription-cli", "codex", "ChatGPT Plus/Pro (codex login)"),
 		detectBinary("claude-cli", "subscription-cli", "claude", "Claude Pro/Max (claude login)"),
 		detectBinary("gemini-cli", "subscription-cli", "gemini", "Google / Gemini CLI (gemini)"),
