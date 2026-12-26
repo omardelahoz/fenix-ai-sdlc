@@ -42,6 +42,8 @@ func main() {
 		handleBuild(os.Args[2:])
 	case "run":
 		handleRun(os.Args[2:])
+	case "generate":
+		handleGenerate(os.Args[2:])
 	case "approve", "resume":
 		handleApprove(os.Args[2:])
 	case "agents":
@@ -76,6 +78,7 @@ func printUsage() {
 	fmt.Println("  validate <paths...> Validate .fdl, .wdl, and .pmf files or directories")
 	fmt.Println("  build <file.fdl>    Compile an FDL file into a SPEC-110 EngineeringIR artifact")
 	fmt.Println("  run <file.fdl|wdl>  Run an FDL vertical slice or a WDL pipeline DAG")
+	fmt.Println("  generate <file.fdl> Emit real source code files (preview by default; --apply to write)")
 	fmt.Println("  approve [options]   Approve a suspended WDL gate and resume execution (alias: resume)")
 	fmt.Println("  agents [dir]        List available agent profiles (default: fenix-system/agents)")
 	fmt.Println("  workspace [dir]     Inspect a workspace (files, version token, symbols, WDL triggers)")
@@ -411,6 +414,71 @@ func handleRun(args []string) {
 	fmt.Printf("  EngineeringIR:   %s (%s)\n", res.Build.Artifact.ID, res.Build.ArtifactPath)
 	fmt.Printf("  ArchitectureIR:  %s (%s)\n", res.ArchitectureArtifact.ID, res.ArchitectureJSONPath)
 	fmt.Printf("  Blueprint MD:    %s\n", res.BlueprintMDPath)
+}
+
+func handleGenerate(args []string) {
+	fs := flag.NewFlagSet("generate", flag.ExitOnError)
+	outDir := fs.String("out", filepath.Join("_fenix", "artifacts"), "Output directory for IR artifacts")
+	targetDir := fs.String("target", "", "Target directory for generated source files (default: _fenix/generated/<product>)")
+	providerName := fs.String("provider", "", "AI provider (defaults to fenix.json / ~/.fenix/config.json / dry-run)")
+	model := fs.String("model", "", "Model name (optional)")
+	agentID := fs.String("agent", "", "Optional agent profile ID from fenix-system/agents")
+	agentsDir := fs.String("agents-dir", filepath.Join("fenix-system", "agents"), "Directory containing agent profiles")
+	apply := fs.Bool("apply", false, "Write generated files to disk (default: preview only)")
+
+	filePath, flagArgs := extractPositionalArg(args)
+	_ = fs.Parse(flagArgs)
+	if filePath == "" && fs.NArg() > 0 {
+		filePath = fs.Arg(0)
+	}
+	if filePath == "" {
+		fmt.Fprintln(os.Stderr, "Usage: fenix generate <file.fdl> [--target <dir>] [--apply] [--provider ...] [--agent <id>]")
+		os.Exit(1)
+	}
+
+	provider, err := resolveProvider(*providerName, *model)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "✗ Provider configuration error: %v\n", err)
+		os.Exit(1)
+	}
+
+	var agentSpec *agents.AgentSpec
+	if *agentID != "" {
+		agentSpec, err = agents.FindAgent(*agentsDir, *agentID)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "✗ Agent error: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("Loaded agent profile: %s (%s v%s)\n", agentSpec.Name, agentSpec.Role, agentSpec.Version)
+	}
+
+	mode := "PREVIEW (pass --apply to write files)"
+	if *apply {
+		mode = "APPLY"
+	}
+	fmt.Printf("Generating code from %s (provider: %s, mode: %s)...\n", filePath, provider.ProviderName(), mode)
+
+	res, err := runtime.RunGenerate(context.Background(), runtime.CodeGenOptions{
+		FDLPath:   filePath,
+		OutDir:    *outDir,
+		TargetDir: *targetDir,
+		Provider:  provider,
+		Agent:     agentSpec,
+		Apply:     *apply,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "✗ Code generation failed: %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Printf("✓ CodeBundleIR %s (%d files) → %s\n", res.Artifact.ID, len(res.Changes), res.TargetDir)
+	for _, ch := range res.Changes {
+		fmt.Printf("  [%-9s] %-42s (%d lines)\n", ch.Action, ch.Path, ch.Lines)
+	}
+	fmt.Printf("  Artifact: %s\n", res.ArtifactPath)
+	if !res.Applied {
+		fmt.Printf("\nPreview only — re-run with --apply to write files to %s\n", res.TargetDir)
+	}
 }
 
 func handleApprove(args []string) {

@@ -328,11 +328,13 @@ Fase 5: Integración & CLI
 
 **Objetivo:** Crear interfaces de usuario y conectores externos.
 
-### Fase 5.1: CLI ✅ COMPLETADO (BASE)
+### Fase 5.1: CLI ✅ COMPLETADO
 - [x] Implementar comandos básicos CLI (`init`, `execute`, `status`)
-- [x] Implementar `fenix validate` (soporta archivos y directorios `.fdl`, `.wdl`, `.pmf`)
+- [x] Implementar `fenix validate` (soporta archivos y directorios `.fdl`, `.wdl`, `.pmf` + contratos WDL↔PMF)
 - [x] Implementar `fenix build` (compila FDL a `EngineeringIR` JSON)
-- [x] Implementar `fenix run` (ejecuta Vertical Slice con `--provider dry-run|ollama|claude`)
+- [x] Implementar `fenix run` y `fenix approve` (ejecuta Vertical Slice FDL o DAG WDL con gates)
+- [x] Implementar `fenix generate` (generación de código real con preview y `--apply` seguro contra path traversal)
+- [x] Implementar `fenix workspace`, `fenix emit`, `fenix agents`, `fenix providers` y `fenix lsp`
 
 ### Fase 5.2: AI Adapters & Suscripciones ✅ COMPLETADO
 - [x] Implementar `CLIBridgeAdapter` para suscripciones vía CLIs oficiales (`codex-cli`, `claude-cli`, `gemini-cli`, `custom-cli`) — [ADR-0018](fenix-docs/adr/0018-provider-auth-and-subscriptions.md)
