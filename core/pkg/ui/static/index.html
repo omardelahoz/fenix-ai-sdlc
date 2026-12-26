@@ -456,6 +456,18 @@
             </div>
           </div>
 
+          <div id="agentDetailCard" class="card" style="display:none">
+            <div class="viewer-bar">
+              <div>
+                <strong id="agDetailTitle" style="font-size:1rem">Configuración del Agente</strong>
+                <span id="agDetailMeta" class="badge" style="margin-left:8px"></span>
+              </div>
+              <button class="secondary" style="padding:5px 10px;font-size:0.78rem" onclick="document.getElementById('agentDetailCard').style.display='none'">Cerrar ✕</button>
+            </div>
+            <div id="agDetailTabs" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"></div>
+            <pre id="agDetailContent" class="raw-view" style="display:block"></pre>
+          </div>
+
           <div id="adminAgentsGrid" class="two-col"></div>
         </section>
 
@@ -1004,12 +1016,20 @@
 
     function renderAdmin() {
       document.getElementById('adminAgentsGrid').innerHTML = (st.agents || []).map(a => `
-        <div class="card" style="margin-bottom:0">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <div class="card" style="margin-bottom:0;${a.Disabled ? 'opacity:0.58;border-style:dashed' : ''}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap">
             <strong>${esc(a.Name)}</strong>
-            <span class="badge ${a.SourceLayer === 'project' ? 'blue' : ''}">${esc(a.Role)} · v${esc(a.Version)} (${esc(a.SourceLayer || 'system')})</span>
+            <div style="display:flex;gap:6px;align-items:center">
+              <span class="badge ${a.Disabled ? 'red' : 'green'}">${a.Disabled ? 'Inactivo' : 'Activo'}</span>
+              <span class="badge ${a.SourceLayer === 'project' ? 'blue' : ''}">${esc(a.Role)} · v${esc(a.Version)} (${esc(a.SourceLayer || 'system')})</span>
+            </div>
           </div>
-          <div style="font-size:0.82rem;color:var(--muted)">${esc(a.Mission || a.Description)}</div>
+          <div style="font-size:0.82rem;color:var(--muted);margin-bottom:12px">${esc(a.Mission || a.Description)}</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="secondary" style="padding:6px 10px;font-size:0.78rem" onclick="inspectAgent('${esc(a.ID)}')">👁 Ver configuración</button>
+            <button class="secondary" style="padding:6px 10px;font-size:0.78rem" onclick="toggleAgent('${esc(a.ID)}', ${!a.Disabled})">${a.Disabled ? '▶ Activar' : '⏸ Inactivar'}</button>
+            ${a.SourceLayer === 'project' ? `<button class="reject" style="padding:6px 10px;font-size:0.78rem" onclick="deleteCustomAgent('${esc(a.ID)}')">🗑 Eliminar</button>` : ''}
+          </div>
         </div>`).join('');
 
       document.getElementById('policiesSub').textContent = `Catálogo verificado: ${(st.policies || []).length} políticas · SHA-256 ${st.policy_manifest_sha || 'n/a'}`;
@@ -1114,6 +1134,44 @@
       });
 
       el.innerHTML = `<svg width="${totalW}" height="${totalH}" viewBox="0 0 ${totalW} ${totalH}" style="display:block">${defs}${edgesSvg}${arcsSvg}${nodesSvg}</svg>`;
+    }
+
+    let currentAgentFiles = {};
+    async function inspectAgent(id) {
+      const res = await fetch('/api/agents/detail?id=' + encodeURIComponent(id));
+      const data = await res.json();
+      if (!res.ok) { alert(data.error || 'No se pudo cargar el agente'); return; }
+      currentAgentFiles = data.files || {};
+      const a = data.agent || {};
+      document.getElementById('agDetailTitle').textContent = `${a.Name || id} (${a.ID || id})`;
+      document.getElementById('agDetailMeta').textContent = `${a.Role || ''} · v${a.Version || ''} · ${a.SourceLayer || 'system'}`;
+      const names = Object.keys(currentAgentFiles);
+      document.getElementById('agDetailTabs').innerHTML = names.map((f, idx) =>
+        `<button class="secondary" style="padding:5px 10px;font-size:0.76rem" onclick="showAgentFile('${esc(f)}')">${esc(f)}</button>`
+      ).join('');
+      document.getElementById('agentDetailCard').style.display = 'block';
+      if (names.length) showAgentFile(names.includes('agent.md') ? 'agent.md' : names[0]);
+      document.getElementById('agentDetailCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function showAgentFile(fname) {
+      document.getElementById('agDetailContent').textContent = currentAgentFiles[fname] || '';
+    }
+
+    async function toggleAgent(id, disabled) {
+      await fetch('/api/agents/toggle', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ id, disabled })
+      });
+      refreshStatus();
+    }
+
+    async function deleteCustomAgent(id) {
+      if (!confirm(`¿Eliminar el agente personalizado "${id}" de este proyecto?`)) return;
+      const res = await fetch('/api/agents?id=' + encodeURIComponent(id), { method: 'DELETE' });
+      if (!res.ok) { const d = await res.json(); alert(d.error || 'Error al eliminar'); return; }
+      refreshStatus();
     }
 
     async function createCustomAgent() {

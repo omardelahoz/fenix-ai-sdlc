@@ -483,6 +483,22 @@ func (e *WDLEngine) executeSingleProcessor(ctx context.Context, procNode *gramma
 				input.AgentPrompt = res.PromptSection
 			}
 		}
+		// Also layer any user/project-level policies (.fenix/policies/*.md) applicable to this role.
+		if len(e.policies) > 0 {
+			var projectOnly []*policies.PolicySpec
+			for _, pol := range e.policies {
+				if pol.SourceLayer == "project" && pol.AppliesToRole(agentRole) {
+					projectOnly = append(projectOnly, pol)
+				}
+			}
+			if projSection := policies.ComposePromptSection(projectOnly); projSection != "" {
+				input.AgentPrompt += "\n\n" + projSection
+				policyTokens += len(projSection) / 4
+				for _, pol := range projectOnly {
+					appliedPolicyIDs = append(appliedPolicyIDs, pol.ID+"@project")
+				}
+			}
+		}
 	} else if len(e.policies) > 0 {
 		// Backward-compatible fallback for unbound/custom project agents.
 		applicable := policies.FilterForRole(e.policies, agentRole)

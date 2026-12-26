@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -84,6 +85,7 @@ type AgentSpec struct {
 	Examples         string
 	SourceDir        string
 	SourceLayer      string // "system" or "project"
+	Disabled         bool
 }
 
 // SystemPrompt composes a deterministic system prompt from the agent's mission,
@@ -178,14 +180,59 @@ func LoadLayeredAgents(systemDir, projectDir string) ([]*AgentSpec, error) {
 		}
 	}
 
+	disabledSet := LoadDisabledAgents(projectDir)
+
 	result := make([]*AgentSpec, 0, len(byID))
 	for _, a := range byID {
+		a.Disabled = disabledSet[a.ID]
 		result = append(result, a)
 	}
 	sort.Slice(result, func(i, j int) bool {
 		return result[i].ID < result[j].ID
 	})
 	return result, nil
+}
+
+// LoadDisabledAgents reads <projectAgentsDir>/.disabled.json and returns a set of disabled agent IDs.
+func LoadDisabledAgents(projectAgentsDir string) map[string]bool {
+	out := make(map[string]bool)
+	if projectAgentsDir == "" {
+		return out
+	}
+	raw, err := os.ReadFile(filepath.Join(projectAgentsDir, ".disabled.json"))
+	if err != nil {
+		return out
+	}
+	var ids []string
+	if json.Unmarshal(raw, &ids) == nil {
+		for _, id := range ids {
+			out[id] = true
+		}
+	}
+	return out
+}
+
+// SetAgentDisabled persists whether agentID is disabled for the given projectAgentsDir.
+func SetAgentDisabled(projectAgentsDir, agentID string, disabled bool) error {
+	if err := os.MkdirAll(projectAgentsDir, 0o755); err != nil {
+		return err
+	}
+	set := LoadDisabledAgents(projectAgentsDir)
+	if disabled {
+		set[agentID] = true
+	} else {
+		delete(set, agentID)
+	}
+	ids := make([]string, 0, len(set))
+	for id := range set {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	raw, err := json.MarshalIndent(ids, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(projectAgentsDir, ".disabled.json"), raw, 0o644)
 }
 
 // CanonicalAgentID maps explicit legacy/transition PascalCase aliases (e.g. BackendDeveloper,
@@ -209,13 +256,22 @@ func CanonicalAgentID(ref string) string {
 	return trimmed
 }
 
-// ResolveForProcessor finds the best-matching AgentSpec for a WDL processor name or agent alias.
+// ResolveForProcessor finds the best-matching enabled AgentSpec for a WDL processor name or agent alias.
 func ResolveForProcessor(list []*AgentSpec, processorName string) *AgentSpec {
 	if len(list) == 0 || processorName == "" {
 		return nil
 	}
+	var enabled []*AgentSpec
+	for _, a := range list {
+		if !a.Disabled {
+			enabled = append(enabled, a)
+		}
+	}
+	if len(enabled) == 0 {
+		return nil
+	}
 	if canonical := CanonicalAgentID(processorName); canonical != "" {
-		for _, a := range list {
+		for _, a := range enabled {
 			if strings.EqualFold(a.ID, canonical) {
 				return a
 			}
@@ -251,15 +307,15 @@ func ResolveForProcessor(list []*AgentSpec, processorName string) *AgentSpec {
 	}
 
 	if targetID, ok := preferredIDs[norm]; ok {
-		for _, a := range list {
+		for _, a := range enabled {
 			if strings.EqualFold(a.ID, targetID) {
 				return a
 			}
 		}
 	}
 
-	// Fallback: match custom project agents by ID, Role, or Tag
-	for _, a := range list {
+	// Fallback: match custom or replacement enabled project agents by ID, Role, or Tag
+	for _, a := range enabled {
 		if strings.EqualFold(a.ID, norm) || strings.EqualFold(a.Role, norm) || strings.Contains(strings.ToLower(a.ID), norm) {
 			return a
 		}

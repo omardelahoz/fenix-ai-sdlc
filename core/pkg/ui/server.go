@@ -132,6 +132,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/projects", s.handleProjects)
 	mux.HandleFunc("/api/projects/select", s.handleProjectSelect)
 	mux.HandleFunc("/api/agents", s.handleAgents)
+	mux.HandleFunc("/api/agents/detail", s.handleAgentDetail)
+	mux.HandleFunc("/api/agents/toggle", s.handleAgentToggle)
 	mux.HandleFunc("/api/policies", s.handlePolicies)
 	mux.HandleFunc("/api/requests", s.handleRequests)
 	mux.HandleFunc("/api/history", s.handleHistory)
@@ -902,9 +904,83 @@ constraints:
 		writeJSON(w, http.StatusCreated, map[string]any{"status": "created", "id": id, "path": agentDir})
 		return
 
+	case http.MethodDelete:
+		id := filepath.Base(strings.TrimSpace(r.URL.Query().Get("id")))
+		if id == "" || id == "." || strings.Contains(id, "..") {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid agent id"})
+			return
+		}
+		projAgentDir := filepath.Join(wsDir, ".fenix", "agents", id)
+		if _, err := os.Stat(projAgentDir); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "only project/custom agents in .fenix/agents/ can be deleted; base system agents can be disabled instead"})
+			return
+		}
+		if err := os.RemoveAll(projAgentDir); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		s.broadcast("agent.deleted", map[string]any{"id": id})
+		writeJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+		return
+
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+func (s *Server) handleAgentDetail(w http.ResponseWriter, r *http.Request) {
+	id := filepath.Base(strings.TrimSpace(r.URL.Query().Get("id")))
+	if id == "" || id == "." {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id is required"})
+		return
+	}
+	s.mu.RLock()
+	wsDir := s.workspaceDir
+	s.mu.RUnlock()
+
+	list, _ := agents.LoadLayeredAgents(s.agentsDir, filepath.Join(wsDir, ".fenix", "agents"))
+	for _, a := range list {
+		if a.ID == id {
+			files := map[string]string{}
+			for _, fname := range []string{"agent.md", "behavior.md", "skills.md", "checklist.md", "validators.md", "examples.md"} {
+				if raw, err := os.ReadFile(filepath.Join(a.SourceDir, fname)); err == nil {
+					files[fname] = string(raw)
+				}
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"agent": a,
+				"files": files,
+			})
+			return
+		}
+	}
+	writeJSON(w, http.StatusNotFound, map[string]string{"error": "agent not found"})
+}
+
+func (s *Server) handleAgentToggle(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		ID       string `json:"id"`
+		Disabled bool   `json:"disabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.ID) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "agent id is required"})
+		return
+	}
+	s.mu.RLock()
+	wsDir := s.workspaceDir
+	s.mu.RUnlock()
+
+	projAgentsDir := filepath.Join(wsDir, ".fenix", "agents")
+	if err := agents.SetAgentDisabled(projAgentsDir, body.ID, body.Disabled); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	s.broadcast("agent.toggled", map[string]any{"id": body.ID, "disabled": body.Disabled})
+	writeJSON(w, http.StatusOK, map[string]any{"id": body.ID, "disabled": body.Disabled})
 }
 
 func (s *Server) handlePolicies(w http.ResponseWriter, r *http.Request) {
