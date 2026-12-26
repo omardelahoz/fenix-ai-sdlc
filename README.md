@@ -221,21 +221,23 @@ We welcome contributions! Please read the [DEVELOPER_GUIDE.md](DEVELOPER_GUIDE.m
 - Testing guidelines
 - Contribution workflow
 
-### Current Focus
+### Current Focus & Implemented Capabilities
 
-- **Phase 1 (Kernel Foundation):** Stabilized, compiling, and passing unit/concurrency tests (`core/pkg/contracts`, `core/internal/kernel`, `core/pkg/kernel`).
-- **Phase 2 (Language System - In Progress):** Indentation-aware Lexer, FDL/WDL/PMF grammars, semantic validation (including WDL DAG cycle detection), and golden tests over `fenix-examples/` are operational.
-- **Next Milestone:** Canonical Language IR + First End-to-End Vertical Slice (`FDL → IR → Processor → Kernel + AIProvider`).
+- **Kernel & Language System:** Stabilized Kernel (`core/internal/kernel`), indentation-aware Lexer, FDL/WDL/PMF grammars, Binder, semantic validation, golden tests, and LSP server (`fenix lsp`).
+- **Runtime, Code Generation & Subscriptions:** `EngineeringIR`, 4 Core Processors, `WDLEngine` (DAG, `fanout`, retries, `Approve / Request Changes / Reject` human gates), real source code emitter (`fenix generate`), interactive project wizard (`fenix new`), and Subscription CLI Bridge (`antigravity-cli`, `codex-cli`, `claude-cli`, `gemini-cli`, `ollama`, `dry-run`).
+- **Engineering Governance ([ADR-0020](fenix-docs/adr/0020-engineering-governance-agents-and-policies.md)):** 9 core SDLC agents v1.2.0 (including `ui-ux-designer` for HTML/XAML/React/Flutter), 2-layer project overrides (`.fenix/agents/` & `.fenix/policies/`), 17 centralized policies / 108 unique controls verified by the Go-native SHA-256 `PolicyResolver` (`fenix policy verify`), and executable validators (`core/pkg/validators`) enforcing real `PASS / FAIL / NOT RUN / N/A` gate evidence.
+- **Mission Control Web Dashboard ([ADR-0019](fenix-docs/adr/0019-web-dashboard-mission-control.md)):** Master-Detail pipeline view, live SSE progress, Markdown Preview/Raw viewer, interactive spotlight tour, and integrated Gate decision controls (`fenix ui`).
 
 Quick verification from the repository root:
 
 ```bash
 go test ./...
 go run ./cmd/fenix validate fenix-examples
+go run ./cmd/fenix policy verify
 go run ./cmd/fenix ui --dir fenix-examples   # Opens Mission Control at http://localhost:4321
 ```
 
-See [ROADMAP.md](ROADMAP.md) and [ADR-0019](fenix-docs/adr/0019-web-dashboard-mission-control.md) for full details on current progress and the Mission Control Web Dashboard.
+See [ROADMAP.md](ROADMAP.md), [ADR-0019](fenix-docs/adr/0019-web-dashboard-mission-control.md), and [ADR-0020](fenix-docs/adr/0020-engineering-governance-agents-and-policies.md) for full details.
 
 ---
 
