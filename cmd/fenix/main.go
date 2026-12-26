@@ -13,6 +13,7 @@ import (
 
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/agents"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/contracts"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/host"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/kernel"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/parser"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/runtime"
@@ -43,6 +44,10 @@ func main() {
 		handleApprove(os.Args[2:])
 	case "agents":
 		handleAgents(os.Args[2:])
+	case "workspace":
+		handleWorkspace(os.Args[2:])
+	case "emit":
+		handleEmit(os.Args[2:])
 	case "help", "-h", "--help":
 		printUsage()
 	default:
@@ -67,6 +72,8 @@ func printUsage() {
 	fmt.Println("  run <file.fdl|wdl>  Run an FDL vertical slice or a WDL pipeline DAG")
 	fmt.Println("  approve [options]   Approve a suspended WDL gate and resume execution (alias: resume)")
 	fmt.Println("  agents [dir]        List available agent profiles (default: fenix-system/agents)")
+	fmt.Println("  workspace [dir]     Inspect a workspace (files, version token, symbols, WDL triggers)")
+	fmt.Println("  emit <EventName>    Publish an event on the EventBus to trigger matching WDL pipelines")
 	fmt.Println("  help                Show this help message")
 	fmt.Println()
 	fmt.Println("Examples:")
@@ -484,6 +491,88 @@ func handleAgents(args []string) {
 		if len(a.Forbidden) > 0 {
 			fmt.Printf("    Forbidden: %s\n", strings.Join(a.Forbidden, ", "))
 		}
+	}
+}
+
+func handleWorkspace(args []string) {
+	dir := "fenix-examples"
+	if len(args) > 0 {
+		dir = args[0]
+	}
+
+	ws, err := host.LoadWorkspace(dir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "✗ Failed to load workspace %s: %v\n", dir, err)
+		os.Exit(1)
+	}
+
+	status := "VALID"
+	if ws.Validation.HasErrors() {
+		status = "ERRORS"
+	}
+
+	fmt.Printf("Fénix Workspace: %s [%s]\n", ws.RootDir, status)
+	fmt.Printf("  Version Token: %s\n", ws.VersionToken)
+	fmt.Printf("  Documents:     %d FDL, %d WDL, %d PMF\n", len(ws.FDLFiles), len(ws.WDLFiles), len(ws.PMFFiles))
+	fmt.Printf("  Symbols:       %d declared, %d bindings\n", ws.Validation.SymbolCount, ws.Validation.BindingCount)
+	fmt.Printf("  Event Triggers (%d):\n", len(ws.Triggers))
+	for _, ev := range ws.EventNames() {
+		for _, tb := range ws.Triggers[ev] {
+			fmt.Printf("    • on %-20s → %s.%s (%s)\n", ev, tb.WorkflowName, tb.PipelineName, tb.WDLPath)
+		}
+	}
+}
+
+func handleEmit(args []string) {
+	fs := flag.NewFlagSet("emit", flag.ExitOnError)
+	dir := fs.String("dir", "fenix-examples", "Workspace root directory")
+	fdlPath := fs.String("fdl", "", "Optional FDL file override")
+	outDir := fs.String("out", filepath.Join("_fenix", "artifacts"), "Output directory for generated artifacts")
+	providerName := fs.String("provider", "dry-run", "AI provider: dry-run, ollama, claude, openai, gemini")
+	model := fs.String("model", "", "Model name (optional)")
+	autoApprove := fs.Bool("auto-approve", false, "Automatically approve WDL human approval gates")
+
+	eventName, flagArgs := extractPositionalArg(args)
+	_ = fs.Parse(flagArgs)
+	if eventName == "" && fs.NArg() > 0 {
+		eventName = fs.Arg(0)
+	}
+	if eventName == "" {
+		fmt.Fprintln(os.Stderr, "Usage: fenix emit <EventName> [--dir <workspace>] [--fdl <file.fdl>] [--provider ...] [--auto-approve]")
+		os.Exit(1)
+	}
+
+	provider, err := resolveProvider(*providerName, *model)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "✗ Provider configuration error: %v\n", err)
+		os.Exit(1)
+	}
+
+	ch, err := host.NewCompilerHost(*dir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "✗ Workspace error: %v\n", err)
+		os.Exit(1)
+	}
+
+	gateHandler := runtime.SuspendOnGateHandler
+	if *autoApprove {
+		gateHandler = runtime.AutoApproveGateHandler
+	}
+
+	fmt.Printf("Emitting event %q on workspace %s (%s)...\n", eventName, ch.Workspace.RootDir, ch.Workspace.VersionToken)
+	reports, err := ch.Emit(context.Background(), eventName, host.EmitOptions{
+		FDLPath:     *fdlPath,
+		OutDir:      *outDir,
+		Provider:    provider,
+		GateHandler: gateHandler,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "✗ Emit failed: %v\n", err)
+		os.Exit(1)
+	}
+
+	for _, rep := range reports {
+		printWorkflowReport(rep)
 	}
 }
 
