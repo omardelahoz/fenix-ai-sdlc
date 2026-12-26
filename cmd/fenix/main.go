@@ -502,7 +502,7 @@ func resolveProvider(name, model string) (contracts.AIProvider, error) {
 	switch strings.ToLower(resolvedName) {
 	case "", "dry-run":
 		return runtime.NewDryRunProvider(), nil
-	case "codex-cli", "claude-cli", "gemini-cli":
+	case "antigravity-cli", "agy-cli", "codex-cli", "claude-cli", "gemini-cli":
 		factory := kernel.NewProviderFactory()
 		return factory.CreateProvider(strings.ToLower(resolvedName), &contracts.CLIBridgeConfig{
 			Model: resolvedModel,
@@ -595,7 +595,7 @@ func resolveProvider(name, model string) (contracts.AIProvider, error) {
 			},
 		})
 	default:
-		return nil, fmt.Errorf("unsupported provider %q (supported: codex-cli, claude-cli, gemini-cli, custom-cli, ollama, claude, openai, gemini, dry-run)", resolvedName)
+		return nil, fmt.Errorf("unsupported provider %q (supported: antigravity-cli, codex-cli, claude-cli, gemini-cli, custom-cli, ollama, claude, openai, gemini, dry-run)", resolvedName)
 	}
 }
 
@@ -660,7 +660,7 @@ func handleProviders(args []string) {
 		fmt.Printf("  %s %-12s [%-16s] %s\n", icon, st.Name, st.Mode, st.Detail)
 	}
 	fmt.Println("\nTip: set your default subscription provider with:")
-	fmt.Println("  fenix providers use codex-cli --global")
+	fmt.Println("  fenix providers use antigravity-cli --global")
 }
 
 func handleLSP() {
