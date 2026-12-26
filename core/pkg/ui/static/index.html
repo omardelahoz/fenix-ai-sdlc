@@ -25,7 +25,13 @@
     .nav-item { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; background: transparent; border: none; color: var(--muted); padding: 9px 12px; border-radius: 9px; font-size: 0.86rem; font-weight: 500; cursor: pointer; text-align: left; margin-bottom: 3px; border-left: 3px solid transparent; }
     .nav-item:hover { background: rgba(255,255,255,0.04); color: var(--text); }
     .nav-item.active { background: rgba(249,115,22,0.13); color: #fff; font-weight: 700; border-left-color: var(--accent); }
-    .nav-pill { font-size: 0.7rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(249,115,22,0.22); color: #fdba74; }
+    .nav-pill { font-size: 0.72rem; font-weight: 800; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: #fff; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 0 10px rgba(249,115,22,0.5); }
+    .topbar-proj { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--muted); }
+    .topbar-proj select { width: auto; padding: 5px 10px; font-size: 0.8rem; background: var(--panel-2); border-color: var(--border); }
+    .agent-flow-card { background: #0c1220; border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; margin-bottom: 16px; overflow-x: auto; }
+    .agent-flow-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.74rem; color: var(--muted); margin-top: 8px; }
+    @keyframes pulseRing { 0% { opacity: 0.85; } 50% { opacity: 0.25; } 100% { opacity: 0.85; } }
+    .pulse-node { animation: pulseRing 1.4s ease-in-out infinite; }
     .sidebar-footer { border-top: 1px solid var(--border); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; font-size: 0.78rem; color: var(--muted); }
 
     .main-area { min-width: 0; display: flex; flex-direction: column; }
@@ -203,7 +209,10 @@
     <div class="main-area">
       <div class="topbar">
         <div class="topbar-crumb">Fénix Workspace / <strong id="topbarTitle">Dashboard</strong></div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <label class="topbar-proj">📦 Proyecto:
+            <select id="globalProjectSelect" onchange="selectProject(this.value)"></select>
+          </label>
           <span id="providerTopBadge" class="badge blue">Motor IA</span>
           <span id="policyTopBadge" class="badge">🛡 Políticas</span>
         </div>
@@ -277,26 +286,17 @@
           </div>
 
           <div class="card">
-            <div class="field">
-              <label>Proyecto</label>
+            <div class="field" id="reqFdlWrapper">
+              <label>Especificación del proyecto activo (.fdl)</label>
               <select id="reqProjectSelect"></select>
             </div>
             <div class="field">
-              <label>Tipo de solicitud</label>
-              <div class="choice-row">
-                <button type="button" class="choice-btn selected" data-type="feature" onclick="selectReqType(this)">Nueva funcionalidad</button>
-                <button type="button" class="choice-btn" data-type="bug" onclick="selectReqType(this)">Corrección de error</button>
-                <button type="button" class="choice-btn" data-type="improvement" onclick="selectReqType(this)">Mejora existente</button>
-                <button type="button" class="choice-btn" data-type="refactor" onclick="selectReqType(this)">Refactorización</button>
-              </div>
-            </div>
-            <div class="field">
               <label>Título</label>
-              <input type="text" id="reqTitle" placeholder="Ej. Implementar cancelación de reservas" />
+              <input type="text" id="reqTitle" placeholder="Ej. Implementar cancelación de reservas / Corregir doble cobro al cancelar" />
             </div>
             <div class="field">
               <label>Describe lo que necesitas</label>
-              <textarea id="reqDesc" placeholder="Ej. Los clientes deben poder cancelar una reserva hasta 24 horas antes de la fecha programada. El sistema debe notificar al cliente y liberar automáticamente la disponibilidad."></textarea>
+              <textarea id="reqDesc" placeholder="Explica con tus palabras qué necesitas construir, corregir o mejorar. Fénix detectará automáticamente el tipo de solicitud y asignará el flujo y los agentes adecuados."></textarea>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:14px;flex-wrap:wrap">
               <div>
@@ -345,6 +345,19 @@
             </div>
 
             <div id="execStepper" class="stepper-circles"></div>
+
+            <!-- Live Visual Agent Handoff & Return Graph -->
+            <div class="agent-flow-card">
+              <div style="font-size:0.76rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px">Mapa en vivo de Agentes (Traspasos y Retornos)</div>
+              <div id="agentFlowGraph"></div>
+              <div class="agent-flow-legend">
+                <span>🟢 Trabajando ahora</span>
+                <span>🟡 Terminó y pasó la tarea →</span>
+                <span>🔴↩ Retorno / Re-trabajo</span>
+                <span>⏸ Esperando aprobación</span>
+                <span>⚪ Pendiente</span>
+              </div>
+            </div>
 
             <div class="subtabs">
               <button class="subtab active" data-sub="summary" onclick="setExecTab('summary')">Resumen</button>
@@ -420,9 +433,41 @@
           <div class="page-head">
             <div>
               <h1>Agentes IA</h1>
-              <p>Equipo base en <code>fenix-system/agents/</code> + agentes personalizados en <code>.fenix/agents/</code>.</p>
+              <p>Equipo base en <code>fenix-system/agents/</code> + agentes del proyecto en <code>.fenix/agents/</code>.</p>
+            </div>
+            <button onclick="document.getElementById('newAgentCard').style.display='block'">+ Crear agente</button>
+          </div>
+
+          <div id="newAgentCard" class="card" style="display:none">
+            <h2>Crear agente personalizado para el proyecto activo</h2>
+            <div class="two-col">
+              <div class="field"><label>Nombre del agente</label><input type="text" id="agName" placeholder="Ej. Flutter Mobile Developer" /></div>
+              <div class="field"><label>Rol</label><input type="text" id="agRole" placeholder="Ej. mobile, uiux, security, data..." /></div>
+            </div>
+            <div class="field"><label>Misión principal</label><input type="text" id="agMission" placeholder="Ej. Diseñar e implementar pantallas móviles en Flutter siguiendo Material 3." /></div>
+            <div class="field"><label>Reglas de comportamiento (System Prompt)</label><textarea id="agBehavior" placeholder="Instrucciones detalladas de cómo debe trabajar este agente..."></textarea></div>
+            <div class="two-col">
+              <div class="field"><label>Skills (separadas por coma)</label><input type="text" id="agSkills" placeholder="Ej. BuildFlutterUI, WriteWidgetTests, IntegrateREST" /></div>
+              <div class="field"><label>Restricciones prohibidas (separadas por coma)</label><input type="text" id="agConstraints" placeholder="Ej. HardcodeSecrets, SkipTests" /></div>
+            </div>
+            <div style="display:flex;gap:8px">
+              <button onclick="createCustomAgent()">Guardar agente en .fenix/agents/</button>
+              <button class="secondary" onclick="document.getElementById('newAgentCard').style.display='none'">Cancelar</button>
             </div>
           </div>
+
+          <div id="agentDetailCard" class="card" style="display:none">
+            <div class="viewer-bar">
+              <div>
+                <strong id="agDetailTitle" style="font-size:1rem">Configuración del Agente</strong>
+                <span id="agDetailMeta" class="badge" style="margin-left:8px"></span>
+              </div>
+              <button class="secondary" style="padding:5px 10px;font-size:0.78rem" onclick="document.getElementById('agentDetailCard').style.display='none'">Cerrar ✕</button>
+            </div>
+            <div id="agDetailTabs" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"></div>
+            <pre id="agDetailContent" class="raw-view" style="display:block"></pre>
+          </div>
+
           <div id="adminAgentsGrid" class="two-col"></div>
         </section>
 
@@ -433,7 +478,22 @@
               <h1>Políticas de Ingeniería</h1>
               <p id="policiesSub">Catálogo centralizado verificado por SHA-256.</p>
             </div>
+            <button onclick="document.getElementById('newPolicyCard').style.display='block'">+ Crear política</button>
           </div>
+
+          <div id="newPolicyCard" class="card" style="display:none">
+            <h2>Crear política compartida para el proyecto activo</h2>
+            <div class="two-col">
+              <div class="field"><label>Nombre de la política</label><input type="text" id="polName" placeholder="Ej. Estándares Corporativos PCI-DSS" /></div>
+              <div class="field"><label>Roles a los que aplica (separados por coma o "all")</label><input type="text" id="polRoles" value="all" placeholder="all, backend, frontend, uiux, review..." /></div>
+            </div>
+            <div class="field"><label>Controles y reglas (Markdown)</label><textarea id="polContent" placeholder="### CORP-01 - Encriptación&#10;Todos los datos sensibles deben cifrarse en reposo y tránsito..."></textarea></div>
+            <div style="display:flex;gap:8px">
+              <button onclick="createCustomPolicy()">Guardar política en .fenix/policies/</button>
+              <button class="secondary" onclick="document.getElementById('newPolicyCard').style.display='none'">Cancelar</button>
+            </div>
+          </div>
+
           <div id="adminPoliciesGrid" class="two-col"></div>
         </section>
 
@@ -577,15 +637,25 @@
       const runPill = document.getElementById('navRunningPill');
       runPill.style.display = st.running ? 'inline-block' : 'none';
 
-      // Populate selects once
+      // Global project selector in topbar
+      const gProjSel = document.getElementById('globalProjectSelect');
+      const projs = st.projects || [];
+      if (gProjSel) {
+        gProjSel.innerHTML = projs.map(p =>
+          `<option value="${esc(p.id)}" ${p.id === st.active_project_id ? 'selected' : ''}>${esc(p.name)}</option>`
+        ).join('') || '<option value="">Sin proyectos</option>';
+      }
+
+      // Populate FDL select for active project (hide wrapper when only 1 FDL exists)
       const reqProjSel = document.getElementById('reqProjectSelect');
-      if (reqProjSel.options.length === 0 && ws.fdl_files) {
-        ws.fdl_files.forEach(f => {
-          const opt = document.createElement('option');
-          opt.value = f;
-          opt.textContent = f.split(/[/\\]/).pop().replace(/\.fdl$/i, '');
-          reqProjSel.appendChild(opt);
-        });
+      const fdlFiles = ws.fdl_files || [];
+      if (reqProjSel) {
+        const curVal = reqProjSel.value;
+        reqProjSel.innerHTML = fdlFiles.map(f =>
+          `<option value="${esc(f)}" ${f === curVal ? 'selected' : ''}>${esc(f.split(/[/\\]/).pop().replace(/\.fdl$/i, ''))}</option>`
+        ).join('');
+        const wrap = document.getElementById('reqFdlWrapper');
+        if (wrap) wrap.style.display = fdlFiles.length > 1 ? 'block' : 'none';
       }
       const cfgProvSel = document.getElementById('cfgProviderSelect');
       if (cfgProvSel.options.length === 0 && st.providers) {
@@ -777,6 +847,7 @@
         stepper.innerHTML = '<div style="color:var(--muted);font-size:0.84rem">Pulsa "▶ Ejecutar flujo" o crea una nueva solicitud para ver el progreso paso a paso.</div>';
       }
 
+      renderAgentFlowGraph(rep);
       renderExecTabBody();
 
       // History table
@@ -945,12 +1016,20 @@
 
     function renderAdmin() {
       document.getElementById('adminAgentsGrid').innerHTML = (st.agents || []).map(a => `
-        <div class="card" style="margin-bottom:0">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <div class="card" style="margin-bottom:0;${a.Disabled ? 'opacity:0.58;border-style:dashed' : ''}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap">
             <strong>${esc(a.Name)}</strong>
-            <span class="badge ${a.SourceLayer === 'project' ? 'blue' : ''}">${esc(a.Role)} · v${esc(a.Version)} (${esc(a.SourceLayer || 'system')})</span>
+            <div style="display:flex;gap:6px;align-items:center">
+              <span class="badge ${a.Disabled ? 'red' : 'green'}">${a.Disabled ? 'Inactivo' : 'Activo'}</span>
+              <span class="badge ${a.SourceLayer === 'project' ? 'blue' : ''}">${esc(a.Role)} · v${esc(a.Version)} (${esc(a.SourceLayer || 'system')})</span>
+            </div>
           </div>
-          <div style="font-size:0.82rem;color:var(--muted)">${esc(a.Mission || a.Description)}</div>
+          <div style="font-size:0.82rem;color:var(--muted);margin-bottom:12px">${esc(a.Mission || a.Description)}</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="secondary" style="padding:6px 10px;font-size:0.78rem" onclick="inspectAgent('${esc(a.ID)}')">👁 Ver configuración</button>
+            <button class="secondary" style="padding:6px 10px;font-size:0.78rem" onclick="toggleAgent('${esc(a.ID)}', ${!a.Disabled})">${a.Disabled ? '▶ Activar' : '⏸ Inactivar'}</button>
+            ${a.SourceLayer === 'project' ? `<button class="reject" style="padding:6px 10px;font-size:0.78rem" onclick="deleteCustomAgent('${esc(a.ID)}')">🗑 Eliminar</button>` : ''}
+          </div>
         </div>`).join('');
 
       document.getElementById('policiesSub').textContent = `Catálogo verificado: ${(st.policies || []).length} políticas · SHA-256 ${st.policy_manifest_sha || 'n/a'}`;
@@ -964,17 +1043,189 @@
         </div>`).join('');
     }
 
+    function renderAgentFlowGraph(rep) {
+      const el = document.getElementById('agentFlowGraph');
+      if (!el) return;
+      const stages = rep?.stages || [];
+      if (stages.length === 0) {
+        el.innerHTML = '<div style="color:var(--muted);font-size:0.8rem;padding:8px 0">Inicia una ejecución para ver el flujo en vivo entre agentes.</div>';
+        return;
+      }
+
+      // Detect stages that had human request_changes returns
+      const reworkStages = new Set(
+        (st.approvals || []).filter(a => a.decision === 'request_changes').map(a => a.stage_name)
+      );
+
+      const nodeW = 148, nodeH = 62, gapX = 48, padX = 20, topY = 46;
+      const totalW = Math.max(600, padX * 2 + stages.length * nodeW + (stages.length - 1) * gapX);
+      const totalH = 132;
+
+      let defs = `<defs>
+        <marker id="arrowYellow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#eab308" />
+        </marker>
+        <marker id="arrowMuted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155" />
+        </marker>
+        <marker id="arrowReturn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#f43f5e" />
+        </marker>
+      </defs>`;
+
+      let edgesSvg = '';
+      let arcsSvg = '';
+      let nodesSvg = '';
+
+      stages.forEach((s, i) => {
+        const x = padX + i * (nodeW + gapX);
+        const y = topY;
+        const procs = s.processors || [];
+        const primaryProc = procs[0] || {};
+        const agentLabel = primaryProc.agent_id || hStage(s.stage_name);
+        const healCount = procs.reduce((acc, p) => acc + (p.self_heal_attempts || 0), 0);
+        const extraAttempts = procs.reduce((acc, p) => acc + Math.max(0, (p.attempts || 1) - 1), 0);
+        const wasReturned = reworkStages.has(s.stage_name) || extraAttempts > 0;
+
+        // Forward handoff arrow to next agent
+        if (i < stages.length - 1) {
+          const x1 = x + nodeW;
+          const x2 = x + nodeW + gapX - 4;
+          const midY = y + nodeH / 2;
+          const handedOff = s.status === 'Completed';
+          edgesSvg += `<line x1="${x1}" y1="${midY}" x2="${x2}" y2="${midY}" stroke="${handedOff ? '#eab308' : '#334155'}" stroke-width="${handedOff ? 2.6 : 1.8}" marker-end="url(#${handedOff ? 'arrowYellow' : 'arrowMuted'})" />`;
+        }
+
+        // Self-healing return arc from Testing back to previous Implementation agent
+        if (healCount > 0 && i > 0) {
+          const prevX = padX + (i - 1) * (nodeW + gapX) + nodeW / 2;
+          const curX = x + nodeW / 2;
+          const midX = (prevX + curX) / 2;
+          arcsSvg += `<path d="M ${curX} ${y - 2} Q ${midX} 4 ${prevX} ${y - 4}" fill="none" stroke="#f43f5e" stroke-width="2.2" stroke-dasharray="5 3" marker-end="url(#arrowReturn)" />`;
+          arcsSvg += `<text x="${midX}" y="14" text-anchor="middle" fill="#fda4af" font-size="10" font-weight="700">↩ Retorno / Fix (x${healCount})</text>`;
+        } else if (wasReturned) {
+          const cx = x + nodeW / 2;
+          arcsSvg += `<path d="M ${cx + 22} ${y - 2} C ${cx + 30} 6, ${cx - 30} 6, ${cx - 22} ${y - 4}" fill="none" stroke="#f43f5e" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arrowReturn)" />`;
+          arcsSvg += `<text x="${cx}" y="14" text-anchor="middle" fill="#fda4af" font-size="10" font-weight="700">↩ Re-trabajo</text>`;
+        }
+
+        // Colors: Green = Working, Yellow = Completed & Handed off, Orange = Gate Suspended, Red = Failed, Gray = Pending
+        let stroke = '#334155', fill = '#131a2a', dotColor = '#64748b', statusTxt = s.status;
+        let pulse = '';
+        if (s.status === 'Running') {
+          stroke = '#22c55e'; fill = 'rgba(34,197,94,0.14)'; dotColor = '#22c55e'; statusTxt = 'Trabajando...';
+          pulse = `<rect x="${x - 3}" y="${y - 3}" width="${nodeW + 6}" height="${nodeH + 6}" rx="12" fill="none" stroke="#22c55e" stroke-width="2" class="pulse-node" />`;
+        } else if (s.status === 'Completed') {
+          stroke = '#eab308'; fill = 'rgba(234,179,8,0.12)'; dotColor = '#eab308'; statusTxt = i < stages.length - 1 ? 'Pasó tarea →' : 'Finalizado ✓';
+        } else if (s.status === 'Suspended') {
+          stroke = '#f97316'; fill = 'rgba(249,115,22,0.14)'; dotColor = '#f97316'; statusTxt = '⏸ En revisión';
+        } else if (s.status === 'Failed' || s.status === 'Rejected') {
+          stroke = '#ef4444'; fill = 'rgba(239,68,68,0.14)'; dotColor = '#ef4444';
+        }
+
+        nodesSvg += `<g style="cursor:pointer" onclick="selectedStageName='${s.stage_name}';renderExecution(st.last_report)">
+          ${pulse}
+          <rect x="${x}" y="${y}" width="${nodeW}" height="${nodeH}" rx="10" fill="${fill}" stroke="${stroke}" stroke-width="2" />
+          <circle cx="${x + 14}" cy="${y + 20}" r="5" fill="${dotColor}" />
+          <text x="${x + 25}" y="${y + 24}" fill="#ffffff" font-size="11.5" font-weight="700">${esc(hStage(s.stage_name).slice(0, 16))}</text>
+          <text x="${x + 12}" y="${y + 40}" fill="#93a4c3" font-size="10">${esc(String(agentLabel).slice(0, 20))}</text>
+          <text x="${x + 12}" y="${y + 54}" fill="${dotColor}" font-size="9.5" font-weight="700">${esc(statusTxt)}</text>
+        </g>`;
+      });
+
+      el.innerHTML = `<svg width="${totalW}" height="${totalH}" viewBox="0 0 ${totalW} ${totalH}" style="display:block">${defs}${edgesSvg}${arcsSvg}${nodesSvg}</svg>`;
+    }
+
+    let currentAgentFiles = {};
+    async function inspectAgent(id) {
+      const res = await fetch('/api/agents/detail?id=' + encodeURIComponent(id));
+      const data = await res.json();
+      if (!res.ok) { alert(data.error || 'No se pudo cargar el agente'); return; }
+      currentAgentFiles = data.files || {};
+      const a = data.agent || {};
+      document.getElementById('agDetailTitle').textContent = `${a.Name || id} (${a.ID || id})`;
+      document.getElementById('agDetailMeta').textContent = `${a.Role || ''} · v${a.Version || ''} · ${a.SourceLayer || 'system'}`;
+      const names = Object.keys(currentAgentFiles);
+      document.getElementById('agDetailTabs').innerHTML = names.map((f, idx) =>
+        `<button class="secondary" style="padding:5px 10px;font-size:0.76rem" onclick="showAgentFile('${esc(f)}')">${esc(f)}</button>`
+      ).join('');
+      document.getElementById('agentDetailCard').style.display = 'block';
+      if (names.length) showAgentFile(names.includes('agent.md') ? 'agent.md' : names[0]);
+      document.getElementById('agentDetailCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function showAgentFile(fname) {
+      document.getElementById('agDetailContent').textContent = currentAgentFiles[fname] || '';
+    }
+
+    async function toggleAgent(id, disabled) {
+      await fetch('/api/agents/toggle', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ id, disabled })
+      });
+      refreshStatus();
+    }
+
+    async function deleteCustomAgent(id) {
+      if (!confirm(`¿Eliminar el agente personalizado "${id}" de este proyecto?`)) return;
+      const res = await fetch('/api/agents?id=' + encodeURIComponent(id), { method: 'DELETE' });
+      if (!res.ok) { const d = await res.json(); alert(d.error || 'Error al eliminar'); return; }
+      refreshStatus();
+    }
+
+    async function createCustomAgent() {
+      const name = document.getElementById('agName').value.trim();
+      if (!name) { alert('Indica el nombre del agente.'); return; }
+      const res = await fetch('/api/agents', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          name,
+          role: document.getElementById('agRole').value.trim(),
+          mission: document.getElementById('agMission').value.trim(),
+          behavior: document.getElementById('agBehavior').value.trim(),
+          skills: document.getElementById('agSkills').value.trim(),
+          constraints: document.getElementById('agConstraints').value.trim()
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) { alert(data.error || 'Error al crear agente'); return; }
+      document.getElementById('newAgentCard').style.display = 'none';
+      ['agName','agRole','agMission','agBehavior','agSkills','agConstraints'].forEach(id => document.getElementById(id).value = '');
+      refreshStatus();
+    }
+
+    async function createCustomPolicy() {
+      const name = document.getElementById('polName').value.trim();
+      if (!name) { alert('Indica el nombre de la política.'); return; }
+      const res = await fetch('/api/policies', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          name,
+          applies_to: document.getElementById('polRoles').value.trim(),
+          content: document.getElementById('polContent').value.trim()
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) { alert(data.error || 'Error al crear política'); return; }
+      document.getElementById('newPolicyCard').style.display = 'none';
+      ['polName','polContent'].forEach(id => document.getElementById(id).value = '');
+      refreshStatus();
+    }
+
     async function submitRequirement() {
       const title = document.getElementById('reqTitle').value.trim();
       if (!title) { alert('Escribe un título para tu solicitud.'); return; }
       const btn = document.getElementById('btnSubmitReq');
-      btn.disabled = true; btn.textContent = '⏳ Iniciando análisis...';
+      btn.disabled = true; btn.textContent = '⏳ Analizando con IA...';
       const res = await fetch('/api/requests', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
           fdl_path: document.getElementById('reqProjectSelect').value,
-          type: reqType,
+          type: 'auto',
           title,
           description: document.getElementById('reqDesc').value.trim(),
           priority: reqPrio
