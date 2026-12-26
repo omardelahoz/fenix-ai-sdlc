@@ -136,19 +136,20 @@ Fase 5: Integración & CLI
 
 **Especificaciones:** [SPEC-303](fenix-docs/spec/series-300/303-green-red-trees.md), [SPEC-305](fenix-docs/spec/series-300/305-syntax-canonicalizer.md)
 
-### Fase 2.4: Symbol System & Binder
-- [ ] Implementar `Symbol` types
-- [ ] Implementar `SymbolTable`
-- [ ] Implementar `Binder`
-- [ ] Implementar `BindingTable`
-- [ ] Implementar resolución de referencias entre archivos
+### Fase 2.4: Symbol System & Binder ✅ COMPLETADO (BASE)
+- [x] Implementar `Symbol` types (`core/internal/parser/binder/binder.go`)
+- [x] Implementar `SymbolTable` con detección de duplicados entre archivos
+- [x] Implementar `Binder` y `Binding` (WDL triggers → pipelines, stages → depends, stages → PMF manifests)
+- [x] Implementar resolución de referencias entre archivos (`ValidateWorkspace`)
+
+**Archivos:** `core/internal/parser/binder/binder.go`, `core/pkg/parser/workspace.go`
 
 **Especificaciones:** [SPEC-306](fenix-docs/spec/series-300/306-symbol-system.md), [SPEC-307](fenix-docs/spec/series-300/307-binder.md)
 
-### Fase 2.5: Semantic Analyzer 🟡 PARCIAL
+### Fase 2.5: Semantic Analyzer ✅ COMPLETADO (BASE)
 - [x] Implementar validación semántica base (`Validate`) para FDL, WDL y PMF
 - [x] Detectar duplicados (features, stories, pipelines, stages), stories sin requirements, triggers/depends inválidos y **ciclos en el DAG de WDL**
-- [ ] Implementar validación completa de tipos y contratos `consumes`/`produces` (PMF ↔ WDL)
+- [x] Implementar validación estática de contratos `consumes`/`produces` (PMF ↔ WDL) a lo largo del DAG
 - [ ] Implementar diagnóstico avanzado con sugerencias/quick-fixes
 
 **Archivos:** `core/internal/parser/validate.go`
@@ -421,7 +422,7 @@ Fase 5: Integración & CLI
 | Fase | Estado | Progreso |
 |------|--------|----------|
 | **Fase 1: Kernel** | 🟢 Completada (incluye ejecución real con `TaskExecutor`) | 95% |
-| **Fase 2: Language System** | 🟡 Lexer + Gramáticas FDL/WDL/PMF + Validación base + Golden tests | 60% |
+| **Fase 2: Language System** | 🟢 Lexer + Gramáticas + Binder + Contratos WDL↔PMF + Golden tests | 85% |
 | **Fase 3: Engineering Runtime** | 🟢 Completada (4 Core Processors + `WDLEngine` DAG/fanout/gates/resume + Cache SHA-256) | 95% |
 | **Fase 4: Compiler Host** | 🔴 No iniciado | 0% |
 | **Fase 5: Integración & CLI** | 🟡 CLI completo + 5 AI Adapters (falta servidor LSP) | 80% |

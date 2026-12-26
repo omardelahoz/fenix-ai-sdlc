@@ -234,31 +234,47 @@ func handleValidate(args []string) {
 		os.Exit(1)
 	}
 
-	failed := 0
-	for _, file := range files {
-		res, err := parser.ValidateFile(file)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "✗ %s: %v\n", file, err)
-			failed++
-			continue
-		}
+	wsRes, err := parser.ValidateWorkspace(files)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "✗ Validation error: %v\n", err)
+		os.Exit(1)
+	}
 
+	failed := 0
+	for _, res := range wsRes.Files {
 		if res.HasErrors() {
-			fmt.Printf("✗ %s (%s)\n", file, res.Language)
+			fmt.Printf("✗ %s (%s)\n", res.FilePath, res.Language)
 			for _, d := range res.Diagnostics {
 				fmt.Printf("    %s\n", d.String())
 			}
 			failed++
 		} else {
-			fmt.Printf("✓ %s (%s) — %s\n", file, res.Language, res.Summary)
+			fmt.Printf("✓ %s (%s) — %s\n", res.FilePath, res.Language, res.Summary)
 			for _, d := range res.Diagnostics {
 				fmt.Printf("    %s\n", d.String())
 			}
 		}
 	}
 
-	fmt.Printf("\nValidated %d file(s): %d passed, %d failed\n", len(files), len(files)-failed, failed)
-	if failed > 0 {
+	bindingErrors := 0
+	for _, d := range wsRes.BindingDiagnostics {
+		if d.Severity == "error" {
+			bindingErrors++
+		}
+	}
+	if bindingErrors > 0 {
+		fmt.Printf("\n✗ Cross-file binding & WDL↔PMF contracts (%d symbols, %d bindings, %d errors):\n",
+			wsRes.SymbolCount, wsRes.BindingCount, bindingErrors)
+		for _, d := range wsRes.BindingDiagnostics {
+			fmt.Printf("    %s\n", d.String())
+		}
+	} else if len(wsRes.Files) > 1 {
+		fmt.Printf("\n✓ Cross-file binding & WDL↔PMF contracts: %d symbols, %d bindings, 0 errors\n",
+			wsRes.SymbolCount, wsRes.BindingCount)
+	}
+
+	fmt.Printf("\nValidated %d file(s): %d passed, %d failed\n", len(wsRes.Files), len(wsRes.Files)-failed, failed)
+	if failed > 0 || bindingErrors > 0 {
 		os.Exit(1)
 	}
 }
