@@ -39,12 +39,18 @@ func (f *ProviderFactory) CreateProvider(providerName string, config interface{}
 		return NewOllamaAdapter(ollamaConfig), nil
 
 	case "openai":
-		// TODO: Implement OpenAI adapter
-		return nil, fmt.Errorf("openai provider not yet implemented")
+		openaiConfig, ok := config.(*contracts.OpenAIConfig)
+		if !ok {
+			return nil, fmt.Errorf("invalid config type for openai provider")
+		}
+		return NewOpenAIAdapter(openaiConfig), nil
 
 	case "gemini":
-		// TODO: Implement Gemini adapter
-		return nil, fmt.Errorf("gemini provider not yet implemented")
+		geminiConfig, ok := config.(*contracts.GeminiConfig)
+		if !ok {
+			return nil, fmt.Errorf("invalid config type for gemini provider")
+		}
+		return NewGeminiAdapter(geminiConfig), nil
 
 	default:
 		return nil, fmt.Errorf("unknown provider: %s", providerName)
@@ -70,7 +76,7 @@ func (f *ProviderFactory) ListAvailableProviders() []string {
 		"claude",
 		"antigravity",
 		"ollama",
-		// "openai", // Uncomment when implemented
-		// "gemini", // Uncomment when implemented
+		"openai",
+		"gemini",
 	}
 }

@@ -336,13 +336,13 @@ Fase 5: Integración & CLI
 - [x] Implementar `fenix build` (compila FDL a `EngineeringIR` JSON)
 - [x] Implementar `fenix run` (ejecuta Vertical Slice con `--provider dry-run|ollama|claude`)
 
-### Fase 5.2: AI Adapters
+### Fase 5.2: AI Adapters ✅ COMPLETADO
 - [x] Implementar `ClaudeAdapter` (Chat + SSE Streaming)
 - [x] Implementar `AntigravityAdapter` (Chat + SSE Streaming)
 - [x] Implementar `OllamaAdapter` (local LLMs)
-- [x] Implementar interfaz `AIProvider` genérica (`core/pkg/contracts/provider.go`)
-- [ ] Implementar `OpenAIAdapter`
-- [ ] Implementar `GeminiAdapter`
+- [x] Implementar `OpenAIAdapter` (Chat + SSE Streaming)
+- [x] Implementar `GeminiAdapter` (Chat + SSE Streaming)
+- [x] Implementar interfaz `AIProvider` genérica (`core/pkg/contracts/provider.go`) y tests HTTP (`httptest.Server`)
 
 **Especificaciones:** Ver `core/pkg/contracts/provider.go`
 
@@ -424,7 +424,7 @@ Fase 5: Integración & CLI
 | **Fase 2: Language System** | 🟡 Lexer + Gramáticas FDL/WDL/PMF + Validación base + Golden tests | 60% |
 | **Fase 3: Engineering Runtime** | 🟢 Completada (4 Core Processors + `WDLEngine` DAG/fanout/gates/resume + Cache SHA-256) | 95% |
 | **Fase 4: Compiler Host** | 🔴 No iniciado | 0% |
-| **Fase 5: Integración & CLI** | 🟡 CLI (`init`/`execute`/`status`/`validate`/`build`/`run`) + 3 AI Adapters | 65% |
+| **Fase 5: Integración & CLI** | 🟡 CLI completo + 5 AI Adapters (falta servidor LSP) | 80% |
 | **Fase 6: Polish** | 🟡 CI con GitHub Actions configurado | 15% |
 
 **Estado General:** 🟡 **Vertical Slice End-to-End operativo (`fenix validate` / `build` / `run`); listo para WDL Pipeline Engine (DAG + fan-out) y cache por hash**

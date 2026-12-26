@@ -67,3 +67,15 @@ type OllamaConfig struct {
 	ProviderConfig
 	Host string // e.g., "localhost:11434"
 }
+
+// OpenAIConfig contains OpenAI-specific configuration.
+type OpenAIConfig struct {
+	ProviderConfig
+	Organization string
+}
+
+// GeminiConfig contains Google Gemini-specific configuration.
+type GeminiConfig struct {
+	ProviderConfig
+	ProjectID string
+}

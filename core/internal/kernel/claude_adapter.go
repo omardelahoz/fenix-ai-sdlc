@@ -53,7 +53,11 @@ func (a *ClaudeAdapter) Chat(ctx context.Context, prompt contracts.Prompt) (cont
 	}
 
 	// Create HTTP request
-	url := fmt.Sprintf("https://api.anthropic.com/v1/messages")
+	baseURL := strings.TrimRight(a.config.BaseURL, "/")
+	if baseURL == "" {
+		baseURL = "https://api.anthropic.com"
+	}
+	url := baseURL + "/v1/messages"
 	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewBuffer(jsonBody))
 	if err != nil {
 		return contracts.Response{}, fmt.Errorf("failed to create request: %w", err)
@@ -137,7 +141,11 @@ func (a *ClaudeAdapter) Stream(ctx context.Context, prompt contracts.Prompt) (<-
 	}
 
 	// Create HTTP request
-	url := fmt.Sprintf("https://api.anthropic.com/v1/messages")
+	baseURL := strings.TrimRight(a.config.BaseURL, "/")
+	if baseURL == "" {
+		baseURL = "https://api.anthropic.com"
+	}
+	url := baseURL + "/v1/messages"
 	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewBuffer(jsonBody))
 	if err != nil {
 		close(ch)
