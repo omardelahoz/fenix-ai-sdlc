@@ -236,7 +236,7 @@ func (s *Server) loadExistingReport() {
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	ws, wsErr := host.LoadWorkspace(s.workspaceDir)
-	agentList, _ := agents.LoadAllAgents(s.agentsDir)
+	agentList, _ := agents.LoadLayeredAgents(s.agentsDir, filepath.Join(s.workspaceDir, ".fenix", "agents"))
 	activeProv, activeModel, provSource := config.ResolveProviderName("", "")
 
 	s.mu.RLock()

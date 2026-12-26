@@ -1,0 +1,12 @@
+---
+skills:
+  - ImplementUIComponents
+  - ManageClientState
+  - IntegrateRESTAndSSEAPIs
+  - ImplementFormValidation
+  - EnsureAccessibilityWCAG
+  - PreventXSSAndCSRF
+  - WriteComponentTests
+  - OptimizeClientPerformance
+  - ImplementMVVMDataBinding
+---

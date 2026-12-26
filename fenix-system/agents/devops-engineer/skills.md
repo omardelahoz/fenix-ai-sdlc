@@ -1,0 +1,11 @@
+---
+skills:
+  - AuthorDockerfiles
+  - DesignCICDPipelines
+  - ConfigureEnvironmentTemplates
+  - DefineHealthAndReadinessChecks
+  - WriteDeploymentRunbooks
+  - DesignRollbackProcedures
+  - GenerateReleaseNotes
+  - HardenRuntimeSecurity
+---

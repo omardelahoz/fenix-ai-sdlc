@@ -14,13 +14,23 @@ import (
 )
 
 // ProcessorInput provides the validated EngineeringIR, its source artifact,
-// upstream stage artifact IDs (SPEC-110), and optional human reviewer feedback
-// when re-running a stage after a Gate change request.
+// upstream stage artifact IDs (SPEC-110), optional resolved agent instructions,
+// and optional human reviewer feedback when re-running a stage after a Gate change request.
 type ProcessorInput struct {
 	SourceArtifact      *ir.EngineeringArtifact
 	IR                  *ir.EngineeringIR
 	UpstreamArtifactIDs []string
+	AgentID             string
+	AgentPrompt         string
 	HumanFeedback       string
+}
+
+func composeSystemPrompt(agentPrompt, basePrompt string) string {
+	ap := strings.TrimSpace(agentPrompt)
+	if ap == "" {
+		return basePrompt
+	}
+	return ap + "\n\n" + basePrompt
 }
 
 func appendHumanFeedback(userMsg, feedback string) string {
@@ -101,6 +111,8 @@ func (p *ArchitectureProcessor) Process(ctx context.Context, input ProcessorInpu
 	sysMsg := "You are the Fénix Architecture Processor. Given a normalized EngineeringIR JSON specification, produce a clear, deterministic software architecture blueprint in Markdown covering system components, data storage, APIs, constraints, and implementation stack."
 	if p.systemPrompt != "" {
 		sysMsg = p.systemPrompt + "\n\n" + sysMsg
+	} else if input.AgentPrompt != "" {
+		sysMsg = composeSystemPrompt(input.AgentPrompt, sysMsg)
 	}
 
 	prompt := contracts.Prompt{

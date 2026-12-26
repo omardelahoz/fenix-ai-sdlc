@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/omardelahoz/fenix-ai-sdlc/core/internal/parser/grammar"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/agents"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/contracts"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/ir"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/kernel"
@@ -45,6 +46,7 @@ func SuspendOnGateHandler(ctx context.Context, stageName string, gate *grammar.G
 // ProcessorExecutionRecord captures the outcome of a single processor execution inside a stage.
 type ProcessorExecutionRecord struct {
 	ProcessorName   string        `json:"processor_name"`
+	AgentID         string        `json:"agent_id,omitempty"`
 	Status          string        `json:"status"`
 	Attempts        int           `json:"attempts"`
 	ArtifactID      string        `json:"artifact_id,omitempty"`
@@ -101,6 +103,7 @@ type WDLEngine struct {
 	gateHandler GateHandler
 	outDir      string
 	eventSink   StageEventSink
+	agents      []*agents.AgentSpec
 }
 
 // NewWDLEngine creates a new WDL Pipeline Engine.
@@ -124,6 +127,13 @@ func (e *WDLEngine) WithOutputDir(dir string) *WDLEngine {
 // WithEventSink attaches a callback to observe live stage/processor/gate lifecycle events.
 func (e *WDLEngine) WithEventSink(sink StageEventSink) *WDLEngine {
 	e.eventSink = sink
+	return e
+}
+
+// WithAgents attaches layered system + project AgentSpecs so each processor receives
+// its matching specialist prompt automatically.
+func (e *WDLEngine) WithAgents(list []*agents.AgentSpec) *WDLEngine {
+	e.agents = list
 	return e
 }
 
@@ -358,8 +368,13 @@ func (e *WDLEngine) executeSingleProcessor(ctx context.Context, procNode *gramma
 	}
 
 	start := time.Now()
+	if agentSpec := agents.ResolveForProcessor(e.agents, procNode.Name); agentSpec != nil {
+		input.AgentID = agentSpec.ID
+		input.AgentPrompt = agentSpec.SystemPrompt()
+	}
 	e.emitEvent("processor.started", map[string]any{
 		"processor": procNode.Name,
+		"agent":     input.AgentID,
 	})
 	var lastErr error
 	var lastOut *ProcessorOutput
@@ -381,6 +396,7 @@ func (e *WDLEngine) executeSingleProcessor(ctx context.Context, procNode *gramma
 
 	rec := ProcessorExecutionRecord{
 		ProcessorName: procNode.Name,
+		AgentID:       input.AgentID,
 		Attempts:      attempts,
 		Duration:      time.Since(start),
 	}
@@ -639,7 +655,8 @@ func RunWDL(ctx context.Context, opts WDLRunOptions) (*WorkflowRunReport, error)
 	defer k.Shutdown(ctx)
 
 	reg := NewProcessorRegistry(k, opts.Provider)
-	engine := NewWDLEngine(k, reg, opts.GateHandler).WithOutputDir(outDir).WithEventSink(opts.EventSink)
+	agentList, _ := agents.LoadLayeredAgents(filepath.Join("fenix-system", "agents"), filepath.Join(filepath.Dir(opts.WDLPath), ".fenix", "agents"))
+	engine := NewWDLEngine(k, reg, opts.GateHandler).WithOutputDir(outDir).WithEventSink(opts.EventSink).WithAgents(agentList)
 
 	report, runErr := engine.ExecutePipeline(ctx, wdlDoc.WorkflowName, pipeline, procInput)
 	if report != nil {
@@ -802,7 +819,8 @@ func ResumeWDL(ctx context.Context, opts ResumeOptions) (*WorkflowRunReport, err
 	}
 
 	reg := NewProcessorRegistry(k, opts.Provider)
-	engine := NewWDLEngine(k, reg, gateHandler).WithOutputDir(outDir).WithEventSink(opts.EventSink)
+	agentList, _ := agents.LoadLayeredAgents(filepath.Join("fenix-system", "agents"), filepath.Join(filepath.Dir(prior.WDLPath), ".fenix", "agents"))
+	engine := NewWDLEngine(k, reg, gateHandler).WithOutputDir(outDir).WithEventSink(opts.EventSink).WithAgents(agentList)
 
 	report, runErr := engine.executePipelineWithState(ctx, wdlDoc.WorkflowName, pipeline, procInput, &prior)
 	if report != nil {

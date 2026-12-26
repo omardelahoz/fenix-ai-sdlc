@@ -1,0 +1,11 @@
+---
+skills:
+  - DesignTestStrategy
+  - MapAcceptanceCriteriaToTests
+  - WriteUnitAndIntegrationTests
+  - IdentifyBoundaryAndNegativeCases
+  - ExecuteTestSuites
+  - AnalyzeTestCoverage
+  - ProduceReleaseEvidenceReport
+  - TriageDefects
+---

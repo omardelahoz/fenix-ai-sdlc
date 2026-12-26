@@ -8,7 +8,8 @@ import (
 	"strings"
 )
 
-// AgentSpec represents a parsed agent definition from fenix-system/agents/<id>/.
+// AgentSpec represents a parsed agent definition from fenix-system/agents/<id>/
+// or a project override in <workspace>/.fenix/agents/<id>/.
 type AgentSpec struct {
 	ID              string
 	Name            string
@@ -28,11 +29,14 @@ type AgentSpec struct {
 	Behavior        string
 	Skills          string
 	Checklist       string
+	Validators      string
+	Examples        string
 	SourceDir       string
+	SourceLayer     string // "system" or "project"
 }
 
 // SystemPrompt composes a deterministic system prompt from the agent's mission,
-// body, behavioral rules, and constraints.
+// body, behavioral rules, skills, checklist, validators, and constraints.
 func (a *AgentSpec) SystemPrompt() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "You are %s (role: %s, level: %s).\n", a.Name, a.Role, a.Level)
@@ -51,6 +55,21 @@ func (a *AgentSpec) SystemPrompt() string {
 	if a.Body != "" {
 		b.WriteString("\n")
 		b.WriteString(strings.TrimSpace(a.Body))
+		b.WriteString("\n")
+	}
+	if a.Behavior != "" {
+		b.WriteString("\n## Behavior & Guidelines\n")
+		b.WriteString(strings.TrimSpace(a.Behavior))
+		b.WriteString("\n")
+	}
+	if a.Checklist != "" {
+		b.WriteString("\n## Quality Checklist\n")
+		b.WriteString(strings.TrimSpace(a.Checklist))
+		b.WriteString("\n")
+	}
+	if a.Validators != "" {
+		b.WriteString("\n## Validators\n")
+		b.WriteString(strings.TrimSpace(a.Validators))
 		b.WriteString("\n")
 	}
 	return strings.TrimSpace(b.String())
@@ -77,8 +96,101 @@ func LoadAgent(agentDir string) (*AgentSpec, error) {
 	spec.Behavior = readOptionalFile(filepath.Join(agentDir, "behavior.md"))
 	spec.Skills = readOptionalFile(filepath.Join(agentDir, "skills.md"))
 	spec.Checklist = readOptionalFile(filepath.Join(agentDir, "checklist.md"))
+	spec.Validators = readOptionalFile(filepath.Join(agentDir, "validators.md"))
+	spec.Examples = readOptionalFile(filepath.Join(agentDir, "examples.md"))
+	spec.SourceLayer = "system"
 
 	return spec, nil
+}
+
+// LoadLayeredAgents loads base agents from systemDir (e.g. fenix-system/agents) and overlays
+// project/user-defined agents from projectDir (e.g. <workspace>/.fenix/agents).
+// Any project agent with a new ID is added; one with an existing ID overrides the base agent.
+func LoadLayeredAgents(systemDir, projectDir string) ([]*AgentSpec, error) {
+	byID := make(map[string]*AgentSpec)
+
+	if systemDir != "" {
+		if sysList, err := LoadAllAgents(systemDir); err == nil {
+			for _, a := range sysList {
+				a.SourceLayer = "system"
+				byID[a.ID] = a
+			}
+		}
+	}
+
+	if projectDir != "" {
+		if projList, err := LoadAllAgents(projectDir); err == nil {
+			for _, a := range projList {
+				a.SourceLayer = "project"
+				byID[a.ID] = a
+			}
+		}
+	}
+
+	result := make([]*AgentSpec, 0, len(byID))
+	for _, a := range byID {
+		result = append(result, a)
+	}
+	sort.Slice(result, func(i, j int) bool {
+		return result[i].ID < result[j].ID
+	})
+	return result, nil
+}
+
+// ResolveForProcessor finds the best-matching AgentSpec for a WDL processor name.
+func ResolveForProcessor(list []*AgentSpec, processorName string) *AgentSpec {
+	if len(list) == 0 || processorName == "" {
+		return nil
+	}
+	norm := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(processorName), "Processor"))
+	if norm == "" {
+		norm = strings.ToLower(strings.TrimSpace(processorName))
+	}
+
+	preferredIDs := map[string]string{
+		"discovery":    "product-analyst",
+		"requirements": "product-analyst",
+		"analysis":     "product-analyst",
+		"uiux":         "ui-ux-designer",
+		"ux":           "ui-ux-designer",
+		"design":       "ui-ux-designer",
+		"architecture": "solution-architect",
+		"backend":      "backend-developer",
+		"development":  "backend-developer",
+		"frontend":     "frontend-developer",
+		"ui":           "frontend-developer",
+		"database":     "database-expert",
+		"migration":    "database-expert",
+		"test":         "qa-engineer",
+		"qa":           "qa-engineer",
+		"codereview":   "code-reviewer",
+		"review":       "code-reviewer",
+		"security":     "code-reviewer",
+		"deployment":   "devops-engineer",
+		"devops":       "devops-engineer",
+		"release":      "devops-engineer",
+	}
+
+	if targetID, ok := preferredIDs[norm]; ok {
+		for _, a := range list {
+			if strings.EqualFold(a.ID, targetID) {
+				return a
+			}
+		}
+	}
+
+	// Fallback: match custom project agents by ID, Role, or Tag
+	for _, a := range list {
+		if strings.EqualFold(a.ID, norm) || strings.EqualFold(a.Role, norm) || strings.Contains(strings.ToLower(a.ID), norm) {
+			return a
+		}
+		for _, tag := range a.Tags {
+			if strings.EqualFold(tag, norm) {
+				return a
+			}
+		}
+	}
+	return nil
 }
 
 // LoadAllAgents discovers and loads all agents under rootDir (e.g., fenix-system/agents).

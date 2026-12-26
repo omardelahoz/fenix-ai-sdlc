@@ -1,0 +1,13 @@
+---
+skills:
+  - AnalyzeNaturalLanguageRequest
+  - ExtractUserStories
+  - DefineAcceptanceCriteria
+  - ModelBusinessRules
+  - IdentifyEdgeCases
+  - BuildDomainGlossary
+  - AssessBusinessImpact
+  - FormulateClarificationQuestions
+  - MapUserJourneys
+  - PrioritizeBacklog
+---

@@ -1,0 +1,13 @@
+---
+skills:
+  - DesignSystemArchitecture
+  - DefineBoundedContexts
+  - SpecifyAPIContracts
+  - WriteADRs
+  - ModelSecurityThreats
+  - DesignResilienceAndRetries
+  - SelectTechnologyStack
+  - CreateMermaidDiagrams
+  - EvaluateTradeoffs
+  - PlanDataOwnership
+---

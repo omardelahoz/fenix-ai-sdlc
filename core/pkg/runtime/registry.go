@@ -115,7 +115,7 @@ func (p *GenericProcessor) Process(ctx context.Context, input ProcessorInput) (*
 	}
 
 	prompt := contracts.Prompt{
-		SystemMessage: fmt.Sprintf("You are the Fénix %s. Analyze the normalized EngineeringIR JSON and produce a concise, structured engineering output for your stage.", p.name),
+		SystemMessage: composeSystemPrompt(input.AgentPrompt, fmt.Sprintf("You are the Fénix %s. Analyze the normalized EngineeringIR JSON and produce a concise, structured engineering output for your stage.", p.name)),
 		UserMessage:   appendHumanFeedback(normalizedIR, input.HumanFeedback),
 	}
 

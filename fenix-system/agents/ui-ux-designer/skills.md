@@ -1,0 +1,17 @@
+---
+skills:
+  - DesignInformationArchitecture
+  - CreateUserFlows
+  - DefineDesignTokens
+  - BuildComponentInventory
+  - TransformDesignToHTMLCSS
+  - TransformDesignToXAML
+  - TransformDesignToReactJSX
+  - TransformDesignToFlutter
+  - TransformDesignToSwiftUI
+  - TransformDesignToCompose
+  - DesignResponsiveLayouts
+  - AuditAccessibilityWCAG
+  - DefineMicroInteractions
+  - SpecifyEmptyLoadingErrorStates
+---
