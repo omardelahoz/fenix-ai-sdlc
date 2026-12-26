@@ -17,6 +17,7 @@ import (
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/ir"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/kernel"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/parser"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/policies"
 )
 
 // GateDecision represents the human (or automated) decision at a WDL Gate (SPEC-104).
@@ -47,6 +48,7 @@ func SuspendOnGateHandler(ctx context.Context, stageName string, gate *grammar.G
 type ProcessorExecutionRecord struct {
 	ProcessorName   string        `json:"processor_name"`
 	AgentID         string        `json:"agent_id,omitempty"`
+	AppliedPolicies []string      `json:"applied_policies,omitempty"`
 	Status          string        `json:"status"`
 	Attempts        int           `json:"attempts"`
 	ArtifactID      string        `json:"artifact_id,omitempty"`
@@ -104,6 +106,7 @@ type WDLEngine struct {
 	outDir      string
 	eventSink   StageEventSink
 	agents      []*agents.AgentSpec
+	policies    []*policies.PolicySpec
 }
 
 // NewWDLEngine creates a new WDL Pipeline Engine.
@@ -134,6 +137,13 @@ func (e *WDLEngine) WithEventSink(sink StageEventSink) *WDLEngine {
 // its matching specialist prompt automatically.
 func (e *WDLEngine) WithAgents(list []*agents.AgentSpec) *WDLEngine {
 	e.agents = list
+	return e
+}
+
+// WithPolicies attaches shared system + project policies so each processor receives
+// only the policies applicable to its agent role.
+func (e *WDLEngine) WithPolicies(list []*policies.PolicySpec) *WDLEngine {
+	e.policies = list
 	return e
 }
 
@@ -368,13 +378,30 @@ func (e *WDLEngine) executeSingleProcessor(ctx context.Context, procNode *gramma
 	}
 
 	start := time.Now()
+	var agentRole string
 	if agentSpec := agents.ResolveForProcessor(e.agents, procNode.Name); agentSpec != nil {
 		input.AgentID = agentSpec.ID
 		input.AgentPrompt = agentSpec.SystemPrompt()
+		agentRole = agentSpec.Role
+	}
+	var appliedPolicyIDs []string
+	if len(e.policies) > 0 {
+		applicable := policies.FilterForRole(e.policies, agentRole)
+		if policySection := policies.ComposePromptSection(applicable); policySection != "" {
+			if input.AgentPrompt != "" {
+				input.AgentPrompt += "\n\n" + policySection
+			} else {
+				input.AgentPrompt = policySection
+			}
+			for _, pol := range applicable {
+				appliedPolicyIDs = append(appliedPolicyIDs, pol.ID)
+			}
+		}
 	}
 	e.emitEvent("processor.started", map[string]any{
 		"processor": procNode.Name,
 		"agent":     input.AgentID,
+		"policies":  len(appliedPolicyIDs),
 	})
 	var lastErr error
 	var lastOut *ProcessorOutput
@@ -395,10 +422,11 @@ func (e *WDLEngine) executeSingleProcessor(ctx context.Context, procNode *gramma
 	}
 
 	rec := ProcessorExecutionRecord{
-		ProcessorName: procNode.Name,
-		AgentID:       input.AgentID,
-		Attempts:      attempts,
-		Duration:      time.Since(start),
+		ProcessorName:   procNode.Name,
+		AgentID:         input.AgentID,
+		AppliedPolicies: appliedPolicyIDs,
+		Attempts:        attempts,
+		Duration:        time.Since(start),
 	}
 
 	if lastErr != nil {
@@ -656,7 +684,8 @@ func RunWDL(ctx context.Context, opts WDLRunOptions) (*WorkflowRunReport, error)
 
 	reg := NewProcessorRegistry(k, opts.Provider)
 	agentList, _ := agents.LoadLayeredAgents(filepath.Join("fenix-system", "agents"), filepath.Join(filepath.Dir(opts.WDLPath), ".fenix", "agents"))
-	engine := NewWDLEngine(k, reg, opts.GateHandler).WithOutputDir(outDir).WithEventSink(opts.EventSink).WithAgents(agentList)
+	policyList, _ := policies.LoadLayeredPolicies(filepath.Join("fenix-system", "policies"), filepath.Join(filepath.Dir(opts.WDLPath), ".fenix", "policies"))
+	engine := NewWDLEngine(k, reg, opts.GateHandler).WithOutputDir(outDir).WithEventSink(opts.EventSink).WithAgents(agentList).WithPolicies(policyList)
 
 	report, runErr := engine.ExecutePipeline(ctx, wdlDoc.WorkflowName, pipeline, procInput)
 	if report != nil {
@@ -820,7 +849,8 @@ func ResumeWDL(ctx context.Context, opts ResumeOptions) (*WorkflowRunReport, err
 
 	reg := NewProcessorRegistry(k, opts.Provider)
 	agentList, _ := agents.LoadLayeredAgents(filepath.Join("fenix-system", "agents"), filepath.Join(filepath.Dir(prior.WDLPath), ".fenix", "agents"))
-	engine := NewWDLEngine(k, reg, gateHandler).WithOutputDir(outDir).WithEventSink(opts.EventSink).WithAgents(agentList)
+	policyList, _ := policies.LoadLayeredPolicies(filepath.Join("fenix-system", "policies"), filepath.Join(filepath.Dir(prior.WDLPath), ".fenix", "policies"))
+	engine := NewWDLEngine(k, reg, gateHandler).WithOutputDir(outDir).WithEventSink(opts.EventSink).WithAgents(agentList).WithPolicies(policyList)
 
 	report, runErr := engine.executePipelineWithState(ctx, wdlDoc.WorkflowName, pipeline, procInput, &prior)
 	if report != nil {

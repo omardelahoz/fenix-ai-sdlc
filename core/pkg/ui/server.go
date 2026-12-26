@@ -18,6 +18,7 @@ import (
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/contracts"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/host"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/ir"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/policies"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/runtime"
 )
 
@@ -237,6 +238,7 @@ func (s *Server) loadExistingReport() {
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	ws, wsErr := host.LoadWorkspace(s.workspaceDir)
 	agentList, _ := agents.LoadLayeredAgents(s.agentsDir, filepath.Join(s.workspaceDir, ".fenix", "agents"))
+	policyList, _ := policies.LoadLayeredPolicies(filepath.Join("fenix-system", "policies"), filepath.Join(s.workspaceDir, ".fenix", "policies"))
 	activeProv, activeModel, provSource := config.ResolveProviderName("", "")
 
 	s.mu.RLock()
@@ -273,6 +275,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"active_model":    activeModel,
 		"provider_source": provSource,
 		"agents":          agentList,
+		"policies":        policyList,
 		"running":         running,
 		"active_stage":    activeStage,
 		"active_proc":     activeProc,
