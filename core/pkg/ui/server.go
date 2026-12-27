@@ -1839,32 +1839,73 @@ func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleArtifact(w http.ResponseWriter, r *http.Request) {
-	name := filepath.Base(r.URL.Query().Get("name"))
-	if name == "" || name == "." || strings.Contains(name, "..") {
+	rawName := strings.TrimSpace(r.URL.Query().Get("name"))
+	cleaned := filepath.Clean(filepath.FromSlash(rawName))
+	if rawName == "" || cleaned == "." || strings.Contains(cleaned, "..") || filepath.IsAbs(cleaned) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid artifact name"})
 		return
 	}
 
-	data, err := os.ReadFile(filepath.Join(s.artifactsDir, name))
-	if err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "artifact not found"})
-		return
+	s.mu.RLock()
+	artDir := s.artifactsDir
+	wsDir := s.workspaceDir
+	s.mu.RUnlock()
+
+	// Check _fenix/artifacts first, then project workspace (e.g. docs/product-requirements.md).
+	candidates := []string{
+		filepath.Join(artDir, cleaned),
+		filepath.Join(wsDir, cleaned),
 	}
-	writeJSON(w, http.StatusOK, map[string]string{
-		"name":    name,
-		"content": string(data),
-	})
+	for _, fullPath := range candidates {
+		if data, err := os.ReadFile(fullPath); err == nil {
+			writeJSON(w, http.StatusOK, map[string]string{
+				"name":    filepath.ToSlash(cleaned),
+				"content": string(data),
+			})
+			return
+		}
+	}
+	writeJSON(w, http.StatusNotFound, map[string]string{"error": "artifact not found"})
 }
 
 func (s *Server) listArtifacts() []string {
-	entries, err := os.ReadDir(s.artifactsDir)
-	if err != nil {
-		return []string{}
-	}
+	s.mu.RLock()
+	artDir := s.artifactsDir
+	wsDir := s.workspaceDir
+	plan := s.activePlan
+	s.mu.RUnlock()
+
+	seen := make(map[string]bool)
 	var names []string
-	for _, e := range entries {
-		if !e.IsDir() {
-			names = append(names, e.Name())
+	add := func(n string) {
+		n = filepath.ToSlash(strings.TrimSpace(n))
+		if n != "" && !seen[n] {
+			seen[n] = true
+			names = append(names, n)
+		}
+	}
+
+	if entries, err := os.ReadDir(artDir); err == nil {
+		for _, e := range entries {
+			if !e.IsDir() {
+				add(e.Name())
+			}
+		}
+	}
+	if entries, err := os.ReadDir(filepath.Join(wsDir, "docs")); err == nil {
+		for _, e := range entries {
+			if !e.IsDir() {
+				add("docs/" + e.Name())
+			}
+		}
+	}
+	if plan != nil {
+		for _, st := range plan.Steps {
+			if st.LoopResult != nil {
+				for _, f := range st.LoopResult.FilesTouched {
+					add(f)
+				}
+			}
 		}
 	}
 	return names
