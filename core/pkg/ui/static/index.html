@@ -427,24 +427,31 @@
             </div>
           </div>
 
-          <div class="card">
-            <div id="deliverablesGroupedList"></div>
-            <details class="tech-only" style="margin-top:14px;font-size:0.82rem;color:var(--muted)">
-              <summary style="cursor:pointer;color:var(--blue);font-weight:600">Ver artefactos técnicos y archivos originales (_fenix/artifacts)</summary>
-              <div id="rawArtifactsButtons" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px"></div>
-            </details>
-          </div>
-
-          <div id="delivViewerCard" class="card" style="display:none">
-            <div class="viewer-bar">
-              <strong id="viewerFileTitle">Documento</strong>
-              <div class="mode-toggle">
-                <button id="btnModePreview" class="active" onclick="setMdMode('preview')">Preview</button>
-                <button id="btnModeRaw" onclick="setMdMode('raw')">Raw</button>
-              </div>
+          <div style="display:grid;grid-template-columns:minmax(270px,340px) minmax(0,1fr);gap:16px;align-items:start">
+            <div class="card" style="margin-bottom:0">
+              <div style="font-size:0.74rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);font-weight:700;margin-bottom:10px">Categorías del ciclo de vida</div>
+              <div id="deliverablesGroupedList"></div>
+              <details class="tech-only" style="margin-top:14px;font-size:0.78rem;color:var(--muted)">
+                <summary style="cursor:pointer;color:var(--blue);font-weight:600">Artefactos técnicos (JSON / sistema)</summary>
+                <div id="rawArtifactsButtons" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px"></div>
+              </details>
             </div>
-            <div id="mdPreviewBox" class="md-preview"></div>
-            <pre id="mdRawBox" class="raw-view"></pre>
+
+            <div id="delivViewerCard" class="card" style="margin-bottom:0;min-height:420px">
+              <div class="viewer-bar" style="margin-bottom:10px">
+                <div>
+                  <strong id="viewerGroupTitle" style="font-size:1rem;color:#fff">Selecciona una categoría</strong>
+                  <div id="viewerFileTitle" style="font-size:0.78rem;color:var(--muted);margin-top:2px">Haz clic en una etapa a la izquierda para ver sus documentos.</div>
+                </div>
+                <div class="mode-toggle">
+                  <button id="btnModePreview" class="active" onclick="setMdMode('preview')">Preview</button>
+                  <button id="btnModeRaw" onclick="setMdMode('raw')">Raw</button>
+                </div>
+              </div>
+              <div id="delivCategoryFiles" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"></div>
+              <div id="mdPreviewBox" class="md-preview" style="max-height:68vh;overflow:auto"><div style="color:var(--muted);font-size:0.86rem">Selecciona una categoría disponible a la izquierda para visualizar su documentación.</div></div>
+              <pre id="mdRawBox" class="raw-view" style="display:none;max-height:68vh;overflow:auto"></pre>
+            </div>
           </div>
         </section>
 
@@ -1219,31 +1226,115 @@
         : '<div style="color:var(--muted);font-size:0.84rem">Aún no hay decisiones registradas.</div>';
     }
 
+    const DELIV_GROUPS = [
+      { num: 1, key: 'analysis', title: 'Análisis funcional', desc: 'Historias, requerimientos y criterios', patterns: ['discovery', 'requirements', 'clarification', 'analysis'] },
+      { num: 2, key: 'architecture', title: 'Arquitectura de software', desc: 'Diagramas, decisiones y modelo de datos', patterns: ['architecture', 'design', 'uiux', 'blueprint'] },
+      { num: 3, key: 'code', title: 'Código fuente', desc: 'Archivos generados, cambios y diferencias', patterns: ['backend', 'frontend', 'development', 'implementation', 'database'] },
+      { num: 4, key: 'tests', title: 'Informe de pruebas', desc: 'Pruebas unitarias, integración y cobertura', patterns: ['test', 'qa'] },
+      { num: 5, key: 'quality', title: 'Calidad y seguridad', desc: 'Hallazgos, vulnerabilidades y revisión', patterns: ['codereview', 'review', 'security'] },
+      { num: 6, key: 'release', title: 'Paquete de entrega', desc: 'Versión, documentación y despliegue', patterns: ['deployment', 'release', 'devops'] }
+    ];
+    let selectedDelivGroupKey = '';
+
+    function humanDocName(filename) {
+      const low = (filename || '').toLowerCase();
+      if (low.includes('discovery')) return 'Descubrimiento';
+      if (low.includes('requirements')) return 'Requisitos';
+      if (low.includes('clarification')) return 'Aclaraciones';
+      if (low.includes('architecture')) return 'Arquitectura';
+      if (low.includes('backend')) return 'Backend';
+      if (low.includes('frontend')) return 'Frontend';
+      if (low.includes('development')) return 'Implementación';
+      if (low.includes('test') || low.includes('qa')) return 'Pruebas QA';
+      if (low.includes('codereview') || low.includes('review')) return 'Revisión de Código';
+      if (low.includes('deployment')) return 'Despliegue';
+      return filename;
+    }
+
+    function getGroupFiles(group, arts) {
+      return (arts || []).filter(f => {
+        const low = f.toLowerCase();
+        if (!low.endsWith('.md')) return false;
+        return group.patterns.some(p => low.includes(p));
+      });
+    }
+
     function renderDeliverables(rep) {
       const arts = st.artifacts || [];
-      const groups = [
-        { num: 1, title: 'Análisis funcional', desc: 'Historias, requerimientos y criterios de aceptación', match: ['stage-discoveryprocessor.md', 'stage-requirementsprocessor.md'] },
-        { num: 2, title: 'Arquitectura de software', desc: 'Diagramas, decisiones y modelo de datos', match: ['stage-architectureprocessor.md', 'architecture-blueprint.md'] },
-        { num: 3, title: 'Código fuente', desc: 'Archivos generados, cambios y diferencias', match: ['stage-backendprocessor.md', 'stage-frontendprocessor.md', 'stage-developmentprocessor.md'] },
-        { num: 4, title: 'Informe de pruebas', desc: 'Pruebas unitarias, integración y cobertura real', match: ['stage-testprocessor.md', 'stage-qaprocessor.md'] },
-        { num: 5, title: 'Calidad y seguridad', desc: 'Hallazgos, vulnerabilidades y revisión', match: ['stage-codereviewprocessor.md'] },
-        { num: 6, title: 'Paquete de entrega', desc: 'Versión, documentación y notas de lanzamiento', match: ['stage-deploymentprocessor.md'] }
-      ];
+      if (!selectedDelivGroupKey) {
+        const firstAvail = DELIV_GROUPS.find(g => getGroupFiles(g, arts).length > 0);
+        if (firstAvail) selectedDelivGroupKey = firstAvail.key;
+      }
 
-      document.getElementById('deliverablesGroupedList').innerHTML = groups.map(g => {
-        const found = g.match.find(f => arts.includes(f));
-        return `<div class="deliv-row" onclick="${found ? `openDeliverableFile('${found}')` : ''}">
-          <div style="display:flex;align-items:center;gap:14px">
-            <div class="deliv-num">${g.num}</div>
-            <div><strong style="color:#fff">${g.title}</strong><div style="font-size:0.78rem;color:var(--muted)">${g.desc}</div></div>
+      document.getElementById('deliverablesGroupedList').innerHTML = DELIV_GROUPS.map(g => {
+        const files = getGroupFiles(g, arts);
+        const isSel = selectedDelivGroupKey === g.key;
+        return `<div class="deliv-row" style="${isSel ? 'border-color:var(--accent);background:rgba(249,115,22,0.08)' : ''}" onclick="selectDeliverableGroup('${g.key}')">
+          <div style="display:flex;align-items:center;gap:12px">
+            <div class="deliv-num" style="${isSel ? 'background:var(--accent);color:#fff' : ''}">${g.num}</div>
+            <div><strong style="color:#fff;font-size:0.88rem">${g.title}</strong><div style="font-size:0.74rem;color:var(--muted)">${g.desc}</div></div>
           </div>
-          <span class="badge ${found ? 'green' : ''}">${found ? 'Disponible' : 'Pendiente'}</span>
+          <span class="badge ${files.length ? 'green' : ''}">${files.length ? `${files.length} doc${files.length > 1 ? 's' : ''}` : 'Pendiente'}</span>
         </div>`;
       }).join('');
 
-      document.getElementById('rawArtifactsButtons').innerHTML = arts.map(a =>
-        `<button class="secondary" style="padding:5px 10px;font-size:0.76rem" onclick="openDeliverableFile('${esc(a)}')">${esc(a)}</button>`
-      ).join('');
+      const techArts = arts.filter(a => a.toLowerCase().endsWith('.json'));
+      document.getElementById('rawArtifactsButtons').innerHTML = techArts.length
+        ? techArts.map(a => `<button class="secondary" style="padding:5px 10px;font-size:0.74rem" onclick="openDeliverableFile('${esc(a)}')">${esc(a)}</button>`).join('')
+        : '<span style="font-size:0.76rem;color:var(--muted)">Sin archivos JSON generados aún.</span>';
+
+      // Render pills for the currently selected group
+      const activeGroup = DELIV_GROUPS.find(g => g.key === selectedDelivGroupKey);
+      if (activeGroup) {
+        const files = getGroupFiles(activeGroup, arts);
+        document.getElementById('viewerGroupTitle').textContent = activeGroup.title;
+        const pillsEl = document.getElementById('delivCategoryFiles');
+        if (files.length) {
+          pillsEl.innerHTML = files.map(f => {
+            const active = viewerFile === f;
+            return `<button type="button" class="${active ? '' : 'secondary'}" style="padding:6px 12px;font-size:0.78rem" onclick="openDeliverableFile('${esc(f)}')">📄 ${esc(humanDocName(f))}</button>`;
+          }).join('');
+          if (!viewerFile || (!files.includes(viewerFile) && !viewerFile.endsWith('.json'))) {
+            loadDeliverableContent(files[0]);
+          }
+        } else {
+          pillsEl.innerHTML = '';
+          if (!viewerFile || !viewerFile.endsWith('.json')) {
+            document.getElementById('viewerFileTitle').textContent = 'Aún no hay documentos en esta categoría.';
+            document.getElementById('mdPreviewBox').innerHTML = '<div style="color:var(--muted);font-size:0.86rem">Esta etapa todavía no ha generado entregables. Cuando el flujo avance, aparecerán aquí automáticamente.</div>';
+            document.getElementById('mdPreviewBox').style.display = 'block';
+            document.getElementById('mdRawBox').style.display = 'none';
+          }
+        }
+      }
+    }
+
+    function selectDeliverableGroup(key) {
+      selectedDelivGroupKey = key;
+      const group = DELIV_GROUPS.find(g => g.key === key);
+      const files = group ? getGroupFiles(group, st.artifacts || []) : [];
+      viewerFile = files[0] || '';
+      renderDeliverables(st?.last_report);
+      if (files[0]) loadDeliverableContent(files[0]);
+    }
+
+    async function loadDeliverableContent(name) {
+      if (!name) return;
+      viewerFile = name;
+      document.getElementById('viewerFileTitle').textContent = name;
+      const res = await fetch('/api/artifact?name=' + encodeURIComponent(name));
+      const data = await res.json();
+      viewerContent = data.content || data.error || '';
+      renderViewer();
+      // Refresh active pill highlight
+      const activeGroup = DELIV_GROUPS.find(g => g.key === selectedDelivGroupKey);
+      if (activeGroup) {
+        const files = getGroupFiles(activeGroup, st.artifacts || []);
+        document.getElementById('delivCategoryFiles').innerHTML = files.map(f => {
+          const active = viewerFile === f;
+          return `<button type="button" class="${active ? '' : 'secondary'}" style="padding:6px 12px;font-size:0.78rem" onclick="openDeliverableFile('${esc(f)}')">📄 ${esc(humanDocName(f))}</button>`;
+        }).join('');
+      }
     }
 
     function renderAdmin() {
@@ -1712,14 +1803,13 @@
 
     async function openDeliverableFile(name) {
       navigate('deliverables');
-      const res = await fetch('/api/artifact?name=' + encodeURIComponent(name));
-      const data = await res.json();
-      viewerFile = name;
-      viewerContent = data.content || data.error || '';
-      document.getElementById('delivViewerCard').style.display = 'block';
-      document.getElementById('viewerFileTitle').textContent = name;
-      renderViewer();
-      document.getElementById('delivViewerCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const low = (name || '').toLowerCase();
+      const matchedGroup = DELIV_GROUPS.find(g => g.patterns.some(p => low.includes(p)));
+      if (matchedGroup) {
+        selectedDelivGroupKey = matchedGroup.key;
+      }
+      renderDeliverables(st?.last_report);
+      await loadDeliverableContent(name);
     }
 
     async function generateCode(apply) {
