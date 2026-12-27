@@ -303,7 +303,7 @@ func (o *DynamicOrchestrator) ExecuteStep(ctx context.Context, plan *Orchestrato
 	ctxMD := buildPlanContextMarkdown(plan, stepIdx)
 	maxSteps := o.MaxStepsPerRun
 	if maxSteps <= 0 {
-		maxSteps = 12
+		maxSteps = 100
 	}
 
 	var verifier AgentVerifier

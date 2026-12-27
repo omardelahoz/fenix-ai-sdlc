@@ -83,7 +83,7 @@ func RunAgentLoop(ctx context.Context, cfg AgentLoopConfig) *AgentLoopResult {
 		return res
 	}
 	if cfg.MaxSteps <= 0 {
-		cfg.MaxSteps = 12
+		cfg.MaxSteps = 100
 	}
 	if cfg.MaxVerifyRetries <= 0 {
 		cfg.MaxVerifyRetries = 2
