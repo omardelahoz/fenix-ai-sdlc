@@ -92,7 +92,7 @@ func NewExecutionGuard(projectRoot string) (*ExecutionGuard, error) {
 // WithPolicy applies project-level permission overrides while preserving immutable DENY rules.
 func (g *ExecutionGuard) WithPolicy(p PermissionPolicy) *ExecutionGuard {
 	def := DefaultPermissionPolicy()
-	if p.DeleteInProject == DecisionDeny || p.DeleteInProject == DecisionAsk {
+	if isValidDecision(p.DeleteInProject) {
 		def.DeleteInProject = p.DeleteInProject
 	}
 	if isValidDecision(p.InstallDependencies) {
@@ -101,7 +101,7 @@ func (g *ExecutionGuard) WithPolicy(p PermissionPolicy) *ExecutionGuard {
 	if isValidDecision(p.GitPushAndPR) {
 		def.GitPushAndPR = p.GitPushAndPR
 	}
-	if p.CustomShell == DecisionDeny || p.CustomShell == DecisionAsk {
+	if isValidDecision(p.CustomShell) {
 		def.CustomShell = p.CustomShell
 	}
 	if isValidDecision(p.BoardOps) {
