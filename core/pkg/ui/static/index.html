@@ -1071,6 +1071,62 @@
       }
     }
 
+    let currentApprovalKey = '';
+    let currentApprovalFile = '';
+    let currentApprovalContent = '';
+    let currentApprovalMode = 'preview';
+
+    async function loadApprovalPreview(filename) {
+      if (!filename) return;
+      currentApprovalFile = filename;
+      const titleEl = document.getElementById('apPreviewTitle');
+      const prevEl = document.getElementById('apPreviewMd');
+      const rawEl = document.getElementById('apPreviewRaw');
+      const wrapEl = document.getElementById('apPreviewWrap');
+      if (wrapEl) wrapEl.style.display = 'block';
+      if (titleEl) titleEl.textContent = filename;
+      if (prevEl) prevEl.innerHTML = '<div style="color:var(--muted);font-size:0.84rem">Cargando propuesta...</div>';
+      try {
+        const res = await fetch('/api/artifact?name=' + encodeURIComponent(filename));
+        const data = await res.json();
+        currentApprovalContent = data.content || data.error || 'Sin contenido disponible.';
+      } catch (e) {
+        currentApprovalContent = 'No se pudo cargar el entregable: ' + e.message;
+      }
+      renderApprovalPreviewMode();
+    }
+
+    function setApprovalPreviewMode(mode) {
+      currentApprovalMode = mode;
+      const bPrev = document.getElementById('btnApPrev');
+      const bRaw = document.getElementById('btnApRaw');
+      if (bPrev) bPrev.classList.toggle('active', mode === 'preview');
+      if (bRaw) bRaw.classList.toggle('active', mode === 'raw');
+      renderApprovalPreviewMode();
+    }
+
+    function renderApprovalPreviewMode() {
+      const prevEl = document.getElementById('apPreviewMd');
+      const rawEl = document.getElementById('apPreviewRaw');
+      if (!prevEl || !rawEl) return;
+      const isMd = (currentApprovalFile || '').toLowerCase().endsWith('.md');
+      if (isMd && currentApprovalMode === 'preview') {
+        prevEl.innerHTML = renderMarkdown(currentApprovalContent);
+        prevEl.style.display = 'block';
+        rawEl.style.display = 'none';
+      } else {
+        rawEl.textContent = currentApprovalContent;
+        rawEl.style.display = 'block';
+        prevEl.style.display = 'none';
+      }
+    }
+
+    function toggleApprovalPreview() {
+      const wrapEl = document.getElementById('apPreviewWrap');
+      if (!wrapEl) return;
+      wrapEl.style.display = wrapEl.style.display === 'none' ? 'block' : 'none';
+    }
+
     function renderApprovals(rep) {
       const container = document.getElementById('pendingApprovalsContainer');
       const isPending = rep && rep.status === 'Suspended' && rep.pending_gate;
@@ -1079,27 +1135,75 @@
       if (isPending) {
         const g = rep.pending_gate;
         const stage = (rep.stages || []).find(s => s.stage_name === g.stage_name);
-        const deliv = (stage?.processors || []).find(p => p.deliverable_file)?.deliverable_file || '';
+        const delivs = [];
+        (stage?.processors || []).forEach(p => {
+          if (p.deliverable_file) {
+            const base = p.deliverable_file.split(/[\\/]/).pop();
+            if (base && !delivs.includes(base)) delivs.push(base);
+          }
+        });
+        if (!delivs.length) {
+          const arts = st.artifacts || [];
+          const stageKey = (g.stage_name || '').toLowerCase();
+          const matched = arts.find(a => a.toLowerCase().includes(stageKey));
+          if (matched) delivs.push(matched);
+        }
+        const primaryDeliv = delivs[0] || '';
         const evs = (stage?.processors || []).flatMap(p => p.validations || []);
         const passCnt = evs.filter(e => e.status === 'PASS').length;
         const approverDef = (g.approvers && g.approvers[0]) || 'TechLead';
+        const approvalKey = `${g.stage_name}|${g.gate_name}|${delivs.join(',')}`;
 
-        container.innerHTML = `<div class="approval-card">
-          <h3>Aprobación de ${esc(hStage(g.stage_name))}</h3>
-          <div class="approval-meta">${esc(st.active_request ? `${st.active_request.project_name} / ${st.active_request.id}` : (rep.workflow_name || 'Pipeline'))} · Gate: ${esc(g.gate_name)} · Evidencias reales: ${passCnt}/${evs.length} PASS</div>
-          <p style="font-size:0.86rem;color:var(--text);margin:0 0 12px">La etapa <strong>${esc(hStage(g.stage_name))}</strong> ha finalizado su propuesta. Revisa el entregable y decide si continuar, solicitar cambios o detener el flujo.</p>
-          <div style="display:grid;grid-template-columns:200px 1fr;gap:10px;margin-bottom:12px">
-            <input type="text" id="apActor" value="${esc(approverDef)}" placeholder="Tu rol" />
-            <input type="text" id="apComment" placeholder="Observaciones, cambios solicitados o motivo de rechazo..." />
-          </div>
-          <div style="display:flex;gap:10px;flex-wrap:wrap">
-            ${deliv ? `<button class="secondary" onclick="openDeliverableFile('${esc(deliv)}')">Revisar propuesta</button>` : ''}
-            <button class="changes" onclick="submitGateDecision('request_changes')">Solicitar cambios</button>
-            <button class="reject" onclick="submitGateDecision('reject')">Rechazar</button>
-            <button class="approve" onclick="submitGateDecision('approve')">Aprobar</button>
-          </div>
-        </div>`;
+        if (currentApprovalKey !== approvalKey) {
+          currentApprovalKey = approvalKey;
+          container.innerHTML = `<div class="approval-card">
+            <h3>Aprobación de ${esc(hStage(g.stage_name))}</h3>
+            <div class="approval-meta">${esc(st.active_request ? `${st.active_request.project_name} / ${st.active_request.id}` : (rep.workflow_name || 'Pipeline'))} · Gate: ${esc(g.gate_name)} · Evidencias reales: ${passCnt}/${evs.length} PASS</div>
+            <p style="font-size:0.86rem;color:var(--text);margin:0 0 12px">La etapa <strong>${esc(hStage(g.stage_name))}</strong> ha finalizado su propuesta. Revisa el entregable directamente aquí y decide si continuar, solicitar cambios o detener el flujo.</p>
+
+            ${delivs.length ? `
+              <div style="margin-bottom:14px">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                    <span style="font-size:0.75rem;text-transform:uppercase;color:var(--muted);font-weight:700">Entregable a aprobar:</span>
+                    ${delivs.map(d => `<button type="button" class="secondary" style="padding:5px 10px;font-size:0.78rem;border-color:var(--accent)" onclick="loadApprovalPreview('${esc(d)}')">📄 ${esc(d)}</button>`).join('')}
+                  </div>
+                  <div style="display:flex;align-items:center;gap:8px">
+                    <a href="#" onclick="event.preventDefault();openDeliverableFile('${esc(primaryDeliv)}')" style="font-size:0.8rem;color:var(--blue);text-decoration:none;font-weight:600">Abrir en Entregables ↗</a>
+                  </div>
+                </div>
+                <div id="apPreviewWrap" style="background:var(--panel-2);border:1px solid var(--border);border-radius:10px;overflow:hidden">
+                  <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-bottom:1px solid var(--border);background:rgba(255,255,255,0.02)">
+                    <strong id="apPreviewTitle" style="font-size:0.82rem;color:#fff">${esc(primaryDeliv)}</strong>
+                    <div style="display:flex;gap:6px;align-items:center">
+                      <div class="seg-btns">
+                        <button type="button" id="btnApPrev" class="active" onclick="setApprovalPreviewMode('preview')">Vista previa</button>
+                        <button type="button" id="btnApRaw" onclick="setApprovalPreviewMode('raw')">Raw</button>
+                      </div>
+                      <button type="button" class="secondary" style="padding:4px 8px;font-size:0.74rem" onclick="toggleApprovalPreview()">Ocultar</button>
+                    </div>
+                  </div>
+                  <div id="apPreviewMd" class="md-preview" style="max-height:380px;overflow:auto;border:none;border-radius:0"></div>
+                  <pre id="apPreviewRaw" class="raw-box" style="display:none;max-height:380px;overflow:auto;border:none;border-radius:0;margin:0"></pre>
+                </div>
+              </div>
+            ` : `<div style="font-size:0.82rem;color:var(--muted);margin-bottom:12px">No se encontró un archivo entregable específico en esta etapa. <a href="#" onclick="event.preventDefault();navigate('deliverables')" style="color:var(--blue)">Ver Entregables ↗</a></div>`}
+
+            <div style="display:grid;grid-template-columns:200px 1fr;gap:10px;margin-bottom:12px">
+              <input type="text" id="apActor" value="${esc(approverDef)}" placeholder="Tu rol" />
+              <input type="text" id="apComment" placeholder="Observaciones, cambios solicitados o motivo de rechazo..." />
+            </div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap">
+              ${primaryDeliv ? `<button class="secondary" onclick="toggleApprovalPreview()">👁 Ver / Ocultar propuesta</button>` : ''}
+              <button class="changes" onclick="submitGateDecision('request_changes')">Solicitar cambios</button>
+              <button class="reject" onclick="submitGateDecision('reject')">Rechazar</button>
+              <button class="approve" onclick="submitGateDecision('approve')">Aprobar</button>
+            </div>
+          </div>`;
+          if (primaryDeliv) loadApprovalPreview(primaryDeliv);
+        }
       } else {
+        currentApprovalKey = '';
         container.innerHTML = '<div class="card" style="color:var(--muted);text-align:center;padding:28px">✅ No tienes aprobaciones pendientes en este momento.</div>';
       }
 
