@@ -309,7 +309,10 @@ func (g *ExecutionGuard) evaluateGit(op, branch string, args []string) GuardDeci
 	}
 
 	switch op {
-	case "status", "diff", "log", "branch", "rev-parse", "clone", "add", "commit", "checkout":
+	case "status", "diff", "log", "branch", "rev-parse", "rev-list", "symbolic-ref",
+		"clone", "init", "remote", "fetch", "pull", "merge", "config", "ls-remote",
+		"ls-files", "show", "tag", "stash", "switch", "restore", "describe", "submodule",
+		"add", "commit", "checkout":
 		return GuardDecision{Decision: DecisionAllow, RuleID: "SEC-ALLOW-GIT-SAFE", Reason: fmt.Sprintf("safe project git operation %q is permitted", op)}
 	case "create-pr":
 		return GuardDecision{Decision: g.policy.GitPushAndPR, RuleID: "SEC-POLICY-GIT-PR", Reason: fmt.Sprintf("PR creation is configured as %s", g.policy.GitPushAndPR)}
