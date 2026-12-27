@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/boards"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/boards/azuredevops"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/envcheck"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/runtime"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/tools"
@@ -122,6 +124,7 @@ func (s *Server) handleOrchestrate(w http.ResponseWriter, r *http.Request) {
 		SystemAgentsDir: agentsDir,
 		Provider:        prov,
 		Policy:          s.loadProjectPermissions(activeProjID),
+		Board:           s.resolveProjectBoard(activeProjID),
 		MaxStepsPerRun:  12,
 		OnToolStep: func(stageName string, rec tools.ToolExecutionRecord) {
 			s.mu.Lock()
@@ -247,6 +250,7 @@ func (s *Server) handleOrchestrateResume(w http.ResponseWriter, r *http.Request)
 		SystemAgentsDir: agentsDir,
 		Provider:        prov,
 		Policy:          s.loadProjectPermissions(activeProjID),
+		Board:           s.resolveProjectBoard(activeProjID),
 		MaxStepsPerRun:  12,
 		OnToolStep: func(stageName string, rec tools.ToolExecutionRecord) {
 			s.mu.Lock()
@@ -370,4 +374,107 @@ func (s *Server) syncPlanToReportLocked(plan *runtime.OrchestratorPlan) {
 		})
 	}
 	s.lastReport = rep
+}
+
+func (s *Server) loadProjectBoardConfig(projectID string) boards.Config {
+	cfg := boards.Config{Provider: "azuredevops"}
+	if s.db == nil || projectID == "" {
+		return cfg
+	}
+	if raw, ok := s.db.GetSetting("board:" + projectID); ok && raw != "" {
+		_ = json.Unmarshal([]byte(raw), &cfg)
+	}
+	return cfg
+}
+
+func (s *Server) sanitizedBoardConfig(projectID string) map[string]any {
+	cfg := s.loadProjectBoardConfig(projectID)
+	hasPAT := strings.TrimSpace(cfg.PAT) != "" || strings.TrimSpace(os.Getenv("FENIX_AZDO_PAT")) != ""
+	return map[string]any{
+		"provider":         cfg.Provider,
+		"organization_url": cfg.OrganizationURL,
+		"project":          cfg.Project,
+		"repository":       cfg.Repository,
+		"enabled":          cfg.Enabled,
+		"has_pat":          hasPAT,
+	}
+}
+
+func (s *Server) resolveProjectBoard(projectID string) boards.BoardProvider {
+	cfg := s.loadProjectBoardConfig(projectID)
+	if !cfg.Enabled {
+		return nil
+	}
+	cli, err := azuredevops.NewClient(cfg)
+	if err != nil {
+		return nil
+	}
+	return cli
+}
+
+func (s *Server) handleAzureDevOpsConfig(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body boards.Config
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	s.mu.RLock()
+	activeProjID := s.activeProjectID
+	s.mu.RUnlock()
+
+	existing := s.loadProjectBoardConfig(activeProjID)
+	body.Provider = "azuredevops"
+	if strings.TrimSpace(body.PAT) == "" {
+		body.PAT = existing.PAT
+	}
+	if s.db != nil && activeProjID != "" {
+		if raw, err := json.Marshal(body); err == nil {
+			_ = s.db.SetSetting("board:"+activeProjID, string(raw))
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":       "saved",
+		"board_config": s.sanitizedBoardConfig(activeProjID),
+	})
+}
+
+func (s *Server) handleAzureDevOpsTest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body boards.Config
+	_ = json.NewDecoder(r.Body).Decode(&body)
+
+	s.mu.RLock()
+	activeProjID := s.activeProjectID
+	s.mu.RUnlock()
+
+	existing := s.loadProjectBoardConfig(activeProjID)
+	if strings.TrimSpace(body.OrganizationURL) == "" {
+		body.OrganizationURL = existing.OrganizationURL
+	}
+	if strings.TrimSpace(body.Project) == "" {
+		body.Project = existing.Project
+	}
+	if strings.TrimSpace(body.Repository) == "" {
+		body.Repository = existing.Repository
+	}
+	if strings.TrimSpace(body.PAT) == "" {
+		body.PAT = existing.PAT
+	}
+	cli, err := azuredevops.NewClient(body)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if err := cli.ValidateConnection(r.Context()); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "connected", "message": "Conexión verificada con Azure DevOps"})
 }

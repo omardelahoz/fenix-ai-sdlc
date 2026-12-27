@@ -15,6 +15,7 @@ const (
 	ToolCheckEnvironment = "check_environment"
 	ToolAskUser          = "ask_user"
 	ToolHandoff          = "handoff"
+	ToolBoardSync        = "board_sync"
 	ToolCompleteTask     = "complete_task"
 )
 
@@ -75,6 +76,12 @@ var allTools = map[string]ToolDefinition{
 		Description: "Transfer or return the task to another active specialist agent when an upstream design change or another role is required.",
 		Parameters:  `{"target_agent": "solution-architect|backend-developer|...", "reason": "Why the handoff is needed"}`,
 	},
+	ToolBoardSync: {
+		Name:        ToolBoardSync,
+		Category:    "collab",
+		Description: "Sync Epics, User Stories, Tasks, state transitions, or Pull Requests with Azure DevOps Boards & Repos (checked by ExecutionGuard).",
+		Parameters:  `{"op": "create_work_item|update_state|create_pr", "type": "Epic|User Story|Task|Bug", "title": "...", "description": "...", "parent_id": "...", "id": "...", "state": "Active|Resolved|Closed", "comment": "...", "source_branch": "...", "work_item_ids": ["101"]}`,
+	},
 	ToolCompleteTask: {
 		Name:        ToolCompleteTask,
 		Category:    "collab",
@@ -95,6 +102,7 @@ func AllowedToolsForRole(roleOrID string) []ToolDefinition {
 		ToolCheckEnvironment,
 		ToolAskUser,
 		ToolHandoff,
+		ToolBoardSync,
 		ToolCompleteTask,
 	}
 
@@ -107,6 +115,7 @@ func AllowedToolsForRole(roleOrID string) []ToolDefinition {
 			ToolCheckEnvironment,
 			ToolAskUser,
 			ToolHandoff,
+			ToolBoardSync,
 			ToolCompleteTask,
 		}
 	}
