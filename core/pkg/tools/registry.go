@@ -143,6 +143,7 @@ func FormatToolPrompt(defs []ToolDefinition) string {
 	b.WriteString("1. Never assume missing tech stacks or missing local databases; call `check_environment` and `ask_user` if needed.\n")
 	b.WriteString("2. Never claim tests passed without running `run_command` first.\n")
 	b.WriteString("3. If the user references a file, folder, or resource that does not exist (e.g. `read_file` fails), call `list_dir` to check actual files and IMMEDIATELY call `ask_user` to confirm — NEVER invent or assume its contents.\n")
-	b.WriteString("4. Call `complete_task` only when all deliverables and real checks are ready.\n")
+	b.WriteString("4. Respect strict role boundaries: if you need to create/clone repositories, provision Azure DevOps/GitHub projects, or configure CI/infra and you are NOT `devops-engineer`, IMMEDIATELY call `handoff` with `target_agent: \"devops-engineer\"` instead of attempting it yourself.\n")
+	b.WriteString("5. Call `complete_task` only when all deliverables and real checks are ready.\n")
 	return b.String()
 }
