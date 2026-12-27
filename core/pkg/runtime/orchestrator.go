@@ -151,8 +151,7 @@ func (o *DynamicOrchestrator) SynthesizePlan(ctx context.Context, req Orchestrat
 		addStep("Deployment", "devops-engineer", "Verify build packaging and prepare PR summary.", false)
 	} else {
 		// Full adaptive SDLC cycle (Greenfield or major Brownfield feature)
-		addStep("Discovery", "product-analyst", fmt.Sprintf("Analyze product vision, target users, and open gaps for %s. Ask the user via ask_user if tech stack or scope is ambiguous.", req.ProjectName), false)
-		addStep("Requirements", "product-analyst", fmt.Sprintf("Define Epics, User Stories, and testable acceptance criteria for: %s. If no ALM board is configured yet, ask the user via ask_user whether they want to create/sync these items in Azure DevOps Boards (org URL + project name) and call board_sync if confirmed.", req.Title), false)
+		addStep("Requirements", "product-analyst", fmt.Sprintf("Analyze product vision, target users, Epics, User Stories, and testable acceptance criteria for %s (%s). Ask the user via ask_user if tech stack, scope, or Azure DevOps Board sync needs confirmation, and call board_sync if confirmed.", req.ProjectName, req.Title), false)
 		addStep("Architecture", "solution-architect", "Design the system architecture, APIs, and data boundaries strictly honoring the user's chosen stack and host Environment Preflight.", true)
 
 		if needsDatabase(lowDesc, !isBF) {
