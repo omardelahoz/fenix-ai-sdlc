@@ -315,6 +315,12 @@ func (s *Server) handleOrchestrateResume(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	// Allow retrying a Failed step from scratch without losing previous completed steps
+	if plan.Steps[idx].Status == "Failed" && strings.EqualFold(body.Decision, "retry") {
+		plan.Steps[idx].Status = "Pending"
+		plan.Steps[idx].LoopResult = nil
+	}
+
 	// Handle ExecutionGuard action approval if paused at AwaitingApproval
 	if plan.Steps[idx].Status == "AwaitingApproval" {
 		if strings.EqualFold(body.Decision, "reject") {
@@ -529,6 +535,7 @@ func (s *Server) syncPlanToReportLocked(plan *runtime.OrchestratorPlan) {
 		}
 		if st.LoopResult != nil {
 			proc.Validations = st.LoopResult.Validations
+			proc.Error = st.LoopResult.Error
 		}
 		rep.Stages = append(rep.Stages, runtime.StageExecutionRecord{
 			StageName:  st.StageName,
