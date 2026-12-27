@@ -46,12 +46,35 @@ type GuardDecision struct {
 	RuleID   string   `json:"rule_id"`
 }
 
+// PermissionPolicy defines project-configurable permission tiers for non-immutable actions.
+// Immutable Tier-1 rules (outside-project confinement, destructive commands, push to main)
+// cannot be weakened by PermissionPolicy.
+type PermissionPolicy struct {
+	DeleteInProject     Decision `json:"delete_in_project"`     // ASK (default) or DENY
+	InstallDependencies Decision `json:"install_dependencies"`  // ALLOW, ASK (default), DENY
+	GitPushAndPR        Decision `json:"git_push_and_pr"`       // ALLOW (default), ASK, DENY
+	CustomShell         Decision `json:"custom_shell"`          // ASK (default) or DENY
+	BoardOps            Decision `json:"board_ops"`             // ALLOW (default), ASK, DENY
+}
+
+// DefaultPermissionPolicy returns Fénix's safe default permissions.
+func DefaultPermissionPolicy() PermissionPolicy {
+	return PermissionPolicy{
+		DeleteInProject:     DecisionAsk,
+		InstallDependencies: DecisionAsk,
+		GitPushAndPR:        DecisionAllow,
+		CustomShell:         DecisionAsk,
+		BoardOps:            DecisionAllow,
+	}
+}
+
 // ExecutionGuard enforces the 3-tier permission model confined to a ProjectRoot.
 type ExecutionGuard struct {
 	projectRoot string
+	policy      PermissionPolicy
 }
 
-// NewExecutionGuard creates a guard confined to projectRoot.
+// NewExecutionGuard creates a guard confined to projectRoot with safe default permissions.
 func NewExecutionGuard(projectRoot string) (*ExecutionGuard, error) {
 	if strings.TrimSpace(projectRoot) == "" {
 		return nil, fmt.Errorf("project root is required for ExecutionGuard")
@@ -60,7 +83,36 @@ func NewExecutionGuard(projectRoot string) (*ExecutionGuard, error) {
 	if err != nil {
 		return nil, fmt.Errorf("invalid project root %q: %w", projectRoot, err)
 	}
-	return &ExecutionGuard{projectRoot: abs}, nil
+	return &ExecutionGuard{
+		projectRoot: abs,
+		policy:      DefaultPermissionPolicy(),
+	}, nil
+}
+
+// WithPolicy applies project-level permission overrides while preserving immutable DENY rules.
+func (g *ExecutionGuard) WithPolicy(p PermissionPolicy) *ExecutionGuard {
+	def := DefaultPermissionPolicy()
+	if p.DeleteInProject == DecisionDeny || p.DeleteInProject == DecisionAsk {
+		def.DeleteInProject = p.DeleteInProject
+	}
+	if isValidDecision(p.InstallDependencies) {
+		def.InstallDependencies = p.InstallDependencies
+	}
+	if isValidDecision(p.GitPushAndPR) {
+		def.GitPushAndPR = p.GitPushAndPR
+	}
+	if p.CustomShell == DecisionDeny || p.CustomShell == DecisionAsk {
+		def.CustomShell = p.CustomShell
+	}
+	if isValidDecision(p.BoardOps) {
+		def.BoardOps = p.BoardOps
+	}
+	g.policy = def
+	return g
+}
+
+func isValidDecision(d Decision) bool {
+	return d == DecisionAllow || d == DecisionAsk || d == DecisionDeny
 }
 
 // Evaluate inspects req and returns ALLOW, ASK, or DENY.
@@ -81,11 +133,11 @@ func (g *ExecutionGuard) Evaluate(req ActionRequest) GuardDecision {
 
 	case ActionDeleteFile:
 		// Outside-project deletion was already blocked by checkPathConfinement above.
-		// Inside-project deletion ALWAYS requires explicit human authorization.
+		// Inside-project deletion follows project policy (ASK by default, or DENY).
 		return GuardDecision{
-			Decision: DecisionAsk,
-			RuleID:   "SEC-DELETE-ASK",
-			Reason:   fmt.Sprintf("deleting %q inside project requires explicit human approval", req.TargetPath),
+			Decision: g.policy.DeleteInProject,
+			RuleID:   "SEC-DELETE-PROJECT",
+			Reason:   fmt.Sprintf("deleting %q inside project is configured as %s", req.TargetPath, g.policy.DeleteInProject),
 		}
 
 	case ActionRunCommand:
@@ -96,9 +148,9 @@ func (g *ExecutionGuard) Evaluate(req ActionRequest) GuardDecision {
 
 	case ActionBoardOp:
 		return GuardDecision{
-			Decision: DecisionAllow,
-			RuleID:   "SEC-BOARD-ALLOW",
-			Reason:   fmt.Sprintf("board/backlog operation %q is permitted", req.BoardAction),
+			Decision: g.policy.BoardOps,
+			RuleID:   "SEC-BOARD-POLICY",
+			Reason:   fmt.Sprintf("board/backlog operation %q is configured as %s", req.BoardAction, g.policy.BoardOps),
 		}
 
 	default:
@@ -185,21 +237,21 @@ func (g *ExecutionGuard) evaluateCommand(binary string, args []string) GuardDeci
 			return GuardDecision{Decision: DecisionAllow, RuleID: "SEC-ALLOW-GO-BUILD", Reason: "allow-listed Go build/test command"}
 		}
 		if sub == "get" || sub == "install" {
-			return GuardDecision{Decision: DecisionAsk, RuleID: "SEC-ASK-DEPENDENCY", Reason: "installing Go dependencies requires human authorization"}
+			return GuardDecision{Decision: g.policy.InstallDependencies, RuleID: "SEC-POLICY-DEPENDENCY", Reason: "Go dependency installation governed by project policy"}
 		}
 	case "npm", "pnpm", "yarn":
 		if sub == "test" || (sub == "run" && len(args) > 1 && (args[1] == "build" || args[1] == "test" || args[1] == "lint")) {
 			return GuardDecision{Decision: DecisionAllow, RuleID: "SEC-ALLOW-JS-BUILD", Reason: "allow-listed JS build/test command"}
 		}
 		if sub == "install" || sub == "add" || sub == "i" {
-			return GuardDecision{Decision: DecisionAsk, RuleID: "SEC-ASK-DEPENDENCY", Reason: "installing JS packages requires human authorization"}
+			return GuardDecision{Decision: g.policy.InstallDependencies, RuleID: "SEC-POLICY-DEPENDENCY", Reason: "JS dependency installation governed by project policy"}
 		}
 	case "dotnet":
 		if sub == "build" || sub == "test" || sub == "--info" {
 			return GuardDecision{Decision: DecisionAllow, RuleID: "SEC-ALLOW-DOTNET-BUILD", Reason: "allow-listed .NET build/test command"}
 		}
 		if sub == "add" {
-			return GuardDecision{Decision: DecisionAsk, RuleID: "SEC-ASK-DEPENDENCY", Reason: "adding .NET packages requires human authorization"}
+			return GuardDecision{Decision: g.policy.InstallDependencies, RuleID: "SEC-POLICY-DEPENDENCY", Reason: ".NET package addition governed by project policy"}
 		}
 	case "pytest":
 		return GuardDecision{Decision: DecisionAllow, RuleID: "SEC-ALLOW-PYTEST", Reason: "allow-listed Python test runner"}
@@ -207,11 +259,11 @@ func (g *ExecutionGuard) evaluateCommand(binary string, args []string) GuardDeci
 		return g.evaluateGit(sub, "", args)
 	}
 
-	// Tier 2: Any other shell/PowerShell command requires explicit human approval
+	// Tier 2: Any other shell/PowerShell command follows project policy (ASK or DENY)
 	return GuardDecision{
-		Decision: DecisionAsk,
-		RuleID:   "SEC-ASK-SHELL-CMD",
-		Reason:   fmt.Sprintf("command %q is outside the automatic allow-list and requires human approval", fullCmd),
+		Decision: g.policy.CustomShell,
+		RuleID:   "SEC-POLICY-SHELL-CMD",
+		Reason:   fmt.Sprintf("command %q is outside the automatic allow-list (%s)", fullCmd, g.policy.CustomShell),
 	}
 }
 
@@ -223,14 +275,16 @@ func (g *ExecutionGuard) evaluateGit(op, branch string, args []string) GuardDeci
 	}
 
 	switch op {
-	case "status", "diff", "log", "branch", "rev-parse", "clone", "add", "commit", "checkout", "create-pr":
+	case "status", "diff", "log", "branch", "rev-parse", "clone", "add", "commit", "checkout":
 		return GuardDecision{Decision: DecisionAllow, RuleID: "SEC-ALLOW-GIT-SAFE", Reason: fmt.Sprintf("safe project git operation %q is permitted", op)}
+	case "create-pr":
+		return GuardDecision{Decision: g.policy.GitPushAndPR, RuleID: "SEC-POLICY-GIT-PR", Reason: fmt.Sprintf("PR creation is configured as %s", g.policy.GitPushAndPR)}
 	case "push":
 		b := strings.ToLower(strings.TrimSpace(branch))
 		if b == "main" || b == "master" || strings.Contains(joined, " main") || strings.Contains(joined, " master") {
 			return GuardDecision{Decision: DecisionDeny, RuleID: "SEC-DENY-PUSH-MAIN", Reason: "direct push to protected main/master branch is permanently blocked"}
 		}
-		return GuardDecision{Decision: DecisionAllow, RuleID: "SEC-ALLOW-GIT-PUSH-FEATURE", Reason: "push to non-main feature branch is permitted"}
+		return GuardDecision{Decision: g.policy.GitPushAndPR, RuleID: "SEC-POLICY-GIT-PUSH", Reason: fmt.Sprintf("push to feature branch is configured as %s", g.policy.GitPushAndPR)}
 	default:
 		return GuardDecision{Decision: DecisionAsk, RuleID: "SEC-ASK-GIT-OP", Reason: fmt.Sprintf("git operation %q requires human authorization", op)}
 	}

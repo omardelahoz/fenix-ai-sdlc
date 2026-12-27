@@ -461,7 +461,7 @@
             <div class="field"><label>Reglas de comportamiento (System Prompt)</label><textarea id="agBehavior" placeholder="Instrucciones detalladas de cómo debe trabajar este agente..."></textarea></div>
             <div class="two-col">
               <div class="field"><label>Skills (separadas por coma)</label><input type="text" id="agSkills" placeholder="Ej. BuildFlutterUI, WriteWidgetTests, IntegrateREST" /></div>
-              <div class="field"><label>Restricciones prohibidas (separadas por coma)</label><input type="text" id="agConstraints" placeholder="Ej. HardcodeSecrets, SkipTests" /></div>
+              <div class="field"><label>Restricciones (separadas por coma)</label><input type="text" id="agConstraints" placeholder="Ej. No exponer secretos, No omitir pruebas" /></div>
             </div>
             <div style="display:flex;gap:8px">
               <button onclick="createCustomAgent()">Guardar agente</button>
@@ -531,6 +531,31 @@
             </div>
             <button onclick="saveConfig()">Guardar configuración</button>
             <span id="cfgSavedMsg" style="margin-left:10px;font-size:0.82rem;color:var(--green)"></span>
+          </div>
+
+          <div class="card" style="max-width:740px">
+            <h2>🔒 Permisos y Seguridad del Proyecto (ExecutionGuard)</h2>
+            <p style="font-size:0.82rem;color:var(--muted);margin:0 0 14px">
+              <strong>Reglas inmutables (siempre bloqueadas):</strong> acceso o borrado fuera de la carpeta del proyecto, comandos destructivos (<code>rm -rf</code>, <code>Remove-Item</code>), credenciales del host y <code>git push</code> directo a <code>main</code>.
+            </p>
+            <div class="two-col">
+              <div class="field"><label>Eliminar archivos dentro del proyecto</label>
+                <select id="permDelete"><option value="ASK">Pedir aprobación</option><option value="DENY">Bloqueado</option></select>
+              </div>
+              <div class="field"><label>Instalar dependencias (npm / go get / dotnet add)</label>
+                <select id="permDeps"><option value="ASK">Pedir aprobación</option><option value="ALLOW">Automático</option><option value="DENY">Bloqueado</option></select>
+              </div>
+              <div class="field"><label>Subir a rama fenix/* y crear PR</label>
+                <select id="permGitPR"><option value="ALLOW">Automático</option><option value="ASK">Pedir aprobación</option><option value="DENY">Bloqueado</option></select>
+              </div>
+              <div class="field"><label>Comandos PowerShell / shell personalizados</label>
+                <select id="permShell"><option value="ASK">Pedir aprobación</option><option value="DENY">Bloqueado</option></select>
+              </div>
+              <div class="field"><label>Operaciones en Board / Backlog</label>
+                <select id="permBoard"><option value="ALLOW">Automático</option><option value="ASK">Pedir aprobación</option><option value="DENY">Bloqueado</option></select>
+              </div>
+            </div>
+            <button onclick="saveConfig()">Guardar permisos</button>
           </div>
         </section>
       </div>
@@ -682,6 +707,13 @@
       }
       document.getElementById('cfgAutoApprove').checked = !!st.auto_approve;
       if (st.db_path) document.getElementById('cfgDbPath').textContent = st.db_path;
+      if (st.permissions) {
+        document.getElementById('permDelete').value = st.permissions.delete_in_project || 'ASK';
+        document.getElementById('permDeps').value = st.permissions.install_dependencies || 'ASK';
+        document.getElementById('permGitPR').value = st.permissions.git_push_and_pr || 'ALLOW';
+        document.getElementById('permShell').value = st.permissions.custom_shell || 'ASK';
+        document.getElementById('permBoard').value = st.permissions.board_ops || 'ALLOW';
+      }
 
       renderDashboard(ws, kpis, rep);
       renderProjects(ws, rep);
@@ -1342,10 +1374,17 @@
     async function saveConfig() {
       const provider = document.getElementById('cfgProviderSelect').value;
       const auto_approve = document.getElementById('cfgAutoApprove').checked;
+      const permissions = {
+        delete_in_project: document.getElementById('permDelete').value,
+        install_dependencies: document.getElementById('permDeps').value,
+        git_push_and_pr: document.getElementById('permGitPR').value,
+        custom_shell: document.getElementById('permShell').value,
+        board_ops: document.getElementById('permBoard').value
+      };
       await fetch('/api/config', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ provider, auto_approve })
+        body: JSON.stringify({ provider, auto_approve, permissions })
       });
       document.getElementById('cfgSavedMsg').textContent = '✓ Guardado';
       setTimeout(() => { document.getElementById('cfgSavedMsg').textContent = ''; }, 2500);
