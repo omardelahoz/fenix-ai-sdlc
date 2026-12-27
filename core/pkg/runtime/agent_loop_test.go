@@ -201,3 +201,30 @@ func TestDynamicOrchestrator_GreenfieldAndBrownfieldPlans(t *testing.T) {
 		}
 	}
 }
+
+func TestDynamicOrchestrator_DetectsMissingReferencedFileAndAsksUser(t *testing.T) {
+	agentsDir := filepath.Join("..", "..", "..", "fenix-system", "agents")
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "MochilaApp-Spec.md"), []byte("# Real spec"), 0o644)
+
+	orch := &DynamicOrchestrator{SystemAgentsDir: agentsDir}
+	plan, err := orch.SynthesizePlan(context.Background(), OrchestrateRequest{
+		ProjectName: "MochilaApp",
+		ProjectRoot: dir,
+		Title:       "Iniciar proyecto",
+		Description: "Usa el archivo MochilaApp-FENIX.md como especificación inicial",
+	})
+	if err != nil {
+		t.Fatalf("SynthesizePlan failed: %v", err)
+	}
+	if plan.Status != "AwaitingUser" {
+		t.Fatalf("expected plan.Status=AwaitingUser when referenced file is missing, got %s", plan.Status)
+	}
+	if len(plan.Steps) == 0 || plan.Steps[0].LoopResult == nil {
+		t.Fatalf("expected step 0 AwaitingUser LoopResult")
+	}
+	q := plan.Steps[0].LoopResult.PendingQuestion
+	if !strings.Contains(q, "MochilaApp-FENIX.md") || !strings.Contains(q, "MochilaApp-Spec.md") {
+		t.Errorf("expected question to mention missing file and actual file, got: %s", q)
+	}
+}
