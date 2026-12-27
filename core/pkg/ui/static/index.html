@@ -870,7 +870,10 @@
       setProjDescMode('edit');
       document.getElementById('addProjectCard').style.display = 'none';
       document.getElementById('reqProjectSelect').innerHTML = '';
-      refreshStatus();
+      await refreshStatus();
+      if (data && data.clarification) {
+        navigate('executions');
+      }
     }
 
     async function selectProject(id) {
