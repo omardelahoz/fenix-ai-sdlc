@@ -22,6 +22,7 @@ import (
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/ir"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/policies"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/runtime"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/security"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/storage"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/wizard"
 )
@@ -393,6 +394,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"active_model":        activeModel,
 		"provider_source":     provSource,
 		"auto_approve":        autoApp,
+		"permissions":         s.loadProjectPermissions(activeProjID),
 		"agents":              agentList,
 		"policies":            policyList,
 		"policy_manifest_sha": manifestSHA,
@@ -1350,20 +1352,34 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"history": list})
 }
 
+func (s *Server) loadProjectPermissions(projectID string) security.PermissionPolicy {
+	pol := security.DefaultPermissionPolicy()
+	if s.db == nil {
+		return pol
+	}
+	key := "permissions:" + projectID
+	if raw, ok := s.db.GetSetting(key); ok {
+		_ = json.Unmarshal([]byte(raw), &pol)
+	}
+	return pol
+}
+
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	var body struct {
-		Provider    string `json:"provider"`
-		AutoApprove *bool  `json:"auto_approve"`
+		Provider    string                     `json:"provider"`
+		AutoApprove *bool                      `json:"auto_approve"`
+		Permissions *security.PermissionPolicy `json:"permissions"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	s.mu.Lock()
+	activeProjID := s.activeProjectID
 	if body.Provider != "" {
 		s.defaultProvider = body.Provider
 		if s.db != nil {
@@ -1380,17 +1396,25 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			_ = s.db.SetSetting("auto_approve", val)
 		}
 	}
+	if body.Permissions != nil && s.db != nil {
+		if raw, err := json.Marshal(body.Permissions); err == nil {
+			_ = s.db.SetSetting("permissions:"+activeProjID, string(raw))
+		}
+	}
 	defProv := s.defaultProvider
 	autoApp := s.autoApprove
 	s.mu.Unlock()
 
+	perms := s.loadProjectPermissions(activeProjID)
 	s.broadcast("config.updated", map[string]any{
 		"provider":     defProv,
 		"auto_approve": autoApp,
+		"permissions":  perms,
 	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"provider":     defProv,
 		"auto_approve": autoApp,
+		"permissions":  perms,
 	})
 }
 

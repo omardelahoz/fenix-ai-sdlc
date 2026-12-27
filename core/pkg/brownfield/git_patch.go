@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/codegen"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/security"
 )
 
 // PatchOptions configures applying a generated CodeBundle safely onto an isolated Git branch
@@ -55,6 +56,21 @@ func ApplyChangesOnBranch(ctx context.Context, opts PatchOptions) (*PatchResult,
 		RepoDir:    absRepo,
 		BranchName: branchName,
 		Applied:    opts.Apply,
+	}
+
+	// Validate every file path against ExecutionGuard confinement before touching disk.
+	guard, err := security.NewExecutionGuard(absRepo)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range opts.Bundle.Files {
+		verdict := guard.Evaluate(security.ActionRequest{
+			Kind:       security.ActionWriteFile,
+			TargetPath: f.Path,
+		})
+		if verdict.Decision != security.DecisionAllow {
+			return nil, fmt.Errorf("ExecutionGuard blocked write to %q (%s): %s", f.Path, verdict.RuleID, verdict.Reason)
+		}
 	}
 
 	// Preview mode: compute file changes without modifying git state or files on disk.

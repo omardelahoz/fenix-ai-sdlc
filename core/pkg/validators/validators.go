@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/security"
 )
 
 // Semantic validation states per INTEGRATION.md §6.
@@ -232,6 +234,19 @@ func (v *CommandValidator) Run(ctx context.Context, vctx ValidationContext) Vali
 		ev.Status = StatusNotRun
 		ev.Reason = "no target repository working directory configured"
 		return ev
+	}
+	if guard, gErr := security.NewExecutionGuard(vctx.WorkDir); gErr == nil {
+		verdict := guard.Evaluate(security.ActionRequest{
+			Kind:       security.ActionRunCommand,
+			TargetPath: vctx.WorkDir,
+			Command:    v.Binary,
+			Args:       v.Args,
+		})
+		if verdict.Decision != security.DecisionAllow {
+			ev.Status = StatusFail
+			ev.Reason = fmt.Sprintf("ExecutionGuard blocked command (%s / %s): %s", verdict.Decision, verdict.RuleID, verdict.Reason)
+			return ev
+		}
 	}
 	cmd := exec.CommandContext(ctx, v.Binary, v.Args...)
 	cmd.Dir = vctx.WorkDir
