@@ -935,9 +935,12 @@
 
       // Elapsed time & metrics
       let elapsed = '00m 00s';
-      if (st.running && st.run_started_at) {
-        const secs = Math.max(0, Math.floor((Date.now() - new Date(st.run_started_at).getTime()) / 1000));
-        elapsed = `${String(Math.floor(secs / 60)).padStart(2, '0')}m ${String(secs % 60).padStart(2, '0')}s`;
+      if (st.running && st.run_started_at && !String(st.run_started_at).startsWith('0001-')) {
+        const startedMs = new Date(st.run_started_at).getTime();
+        if (!Number.isNaN(startedMs) && startedMs > 946684800000) {
+          const secs = Math.max(0, Math.floor((Date.now() - startedMs) / 1000));
+          elapsed = `${String(Math.floor(secs / 60)).padStart(2, '0')}m ${String(secs % 60).padStart(2, '0')}s`;
+        }
       } else if (rep?.duration) {
         elapsed = Math.max(1, Math.round(rep.duration / 1e9)) + 's';
       }
