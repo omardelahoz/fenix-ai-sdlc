@@ -10,24 +10,34 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"strings"
 	"time"
 
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/boards"
 )
 
-const apiVersion = "7.1"
+const (
+	apiVersion           = "7.1"
+	azureDevOpsResource  = "499b84ac-1321-427f-aa17-267ca6975798" // Official Microsoft Entra ID resource ID for Azure DevOps
+)
+
+// TokenFunc fetches a Bearer access token from the local Azure CLI (`az login`) session.
+type TokenFunc func(ctx context.Context) (string, error)
 
 // Client implements boards.BoardProvider against Azure DevOps REST API v7.1 (ADR-0024).
+// It automatically reuses the host's `az login` OAuth session (no PAT required) and falls
+// back to PAT authentication only if explicitly configured or set via FENIX_AZDO_PAT.
 type Client struct {
 	orgURL     string
 	project    string
 	repository string
 	pat        string
+	tokenFn    TokenFunc
 	httpClient *http.Client
 }
 
-// NewClient constructs an Azure DevOps client from Config (falling back to FENIX_AZDO_PAT env var).
+// NewClient constructs an Azure DevOps client that reuses `az login` automatically (zero PAT needed).
 func NewClient(cfg boards.Config) (*Client, error) {
 	org := strings.TrimRight(strings.TrimSpace(cfg.OrganizationURL), "/")
 	proj := strings.TrimSpace(cfg.Project)
@@ -45,25 +55,58 @@ func NewClient(cfg boards.Config) (*Client, error) {
 	if proj == "" {
 		return nil, fmt.Errorf("azure devops project is required")
 	}
-	if pat == "" {
-		return nil, fmt.Errorf("azure devops PAT is required (configure in Settings or set FENIX_AZDO_PAT)")
-	}
 	return &Client{
 		orgURL:     org,
 		project:    proj,
 		repository: repo,
 		pat:        pat,
+		tokenFn:    defaultAzCLIToken,
 		httpClient: &http.Client{Timeout: 20 * time.Second},
 	}, nil
 }
 
+func defaultAzCLIToken(ctx context.Context) (string, error) {
+	azPath, err := exec.LookPath("az")
+	if err != nil {
+		return "", fmt.Errorf("Azure CLI (az) not found in PATH; run `az login` or install Azure CLI")
+	}
+	tctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(tctx, azPath, "account", "get-access-token", "--resource", azureDevOpsResource, "--query", "accessToken", "-o", "tsv")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("failed to reuse local `az login` session (run `az login` in your terminal): %s", strings.TrimSpace(string(out)))
+	}
+	tok := strings.TrimSpace(string(out))
+	if tok == "" {
+		return "", fmt.Errorf("empty access token from `az account get-access-token`; run `az login`")
+	}
+	return tok, nil
+}
+
 func (c *Client) Name() string { return "azuredevops" }
 
-func (c *Client) authHeader() string {
-	return "Basic " + base64.StdEncoding.EncodeToString([]byte(":"+c.pat))
+func (c *Client) authHeader(ctx context.Context) (string, error) {
+	// 1. Prefer explicit PAT if configured (e.g. headless CI)
+	if c.pat != "" {
+		return "Basic " + base64.StdEncoding.EncodeToString([]byte(":"+c.pat)), nil
+	}
+	// 2. Default: reuse local `az login` OAuth Bearer token (zero stored credentials)
+	if c.tokenFn != nil {
+		tok, err := c.tokenFn(ctx)
+		if err == nil && tok != "" {
+			return "Bearer " + tok, nil
+		}
+		return "", err
+	}
+	return "", fmt.Errorf("no Azure DevOps authentication available; run `az login` on this machine")
 }
 
 func (c *Client) doRequest(ctx context.Context, method, endpoint, contentType string, body any) ([]byte, error) {
+	auth, err := c.authHeader(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var reader io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
@@ -76,7 +119,7 @@ func (c *Client) doRequest(ctx context.Context, method, endpoint, contentType st
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", c.authHeader())
+	req.Header.Set("Authorization", auth)
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}

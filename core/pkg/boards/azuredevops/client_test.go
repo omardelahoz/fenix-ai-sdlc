@@ -110,3 +110,32 @@ func TestAzureDevOpsClient_EndToEndMock(t *testing.T) {
 			seenAuth, seenParentLink, seenStateUpdate, seenPRWorkItems)
 	}
 }
+
+func TestAzureDevOpsClient_ReusesAzLoginBearerWithoutPAT(t *testing.T) {
+	var gotAuth string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"id":"proj-1","name":"MochilaApp"}`))
+	}))
+	defer ts.Close()
+
+	cli, err := NewClient(boards.Config{
+		OrganizationURL: ts.URL,
+		Project:         "MochilaApp",
+		Enabled:         true,
+	})
+	if err != nil {
+		t.Fatalf("NewClient without PAT should succeed and use az login: %v", err)
+	}
+	cli.tokenFn = func(_ context.Context) (string, error) {
+		return "mock-entra-bearer-token", nil
+	}
+
+	if err := cli.ValidateConnection(context.Background()); err != nil {
+		t.Fatalf("ValidateConnection with az login bearer failed: %v", err)
+	}
+	if gotAuth != "Bearer mock-entra-bearer-token" {
+		t.Errorf("expected Bearer token from az login, got %q", gotAuth)
+	}
+}
