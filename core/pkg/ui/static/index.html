@@ -717,8 +717,7 @@
 
       // Topbar & Sidebar badges
       document.getElementById('providerTopBadge').textContent = `IA: ${st.active_provider || 'dry-run'}`;
-      const sha = st.policy_manifest_sha ? ` · SHA ${st.policy_manifest_sha.slice(0, 8)}` : '';
-      document.getElementById('policyTopBadge').textContent = `🛡 ${(st.policies || []).length} políticas${sha}`;
+      document.getElementById('policyTopBadge').textContent = `🛡 ${(st.policies || []).length} políticas`;
 
       const appPill = document.getElementById('navApprovalPill');
       appPill.style.display = kpis.pending_approvals > 0 ? 'inline-block' : 'none';
