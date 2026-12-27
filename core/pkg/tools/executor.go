@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/boards"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/boards/azuredevops"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/envcheck"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/security"
 )
@@ -364,6 +365,39 @@ func (e *Executor) execBoardSync(ctx context.Context, rec *ToolExecutionRecord, 
 	if op == "" {
 		op = "create_work_item"
 	}
+	if op == "configure_board" {
+		org := strParam(params, "organization_url")
+		proj := strParam(params, "project")
+		repo := strParam(params, "repository")
+		rec.Summary = fmt.Sprintf("Configuró conexión con Azure DevOps (%s)", proj)
+		if !e.checkGuard(rec, security.ActionRequest{
+			Kind:        security.ActionBoardOp,
+			TargetPath:  e.ProjectRoot,
+			BoardAction: op,
+		}) {
+			return
+		}
+		cli, err := azuredevops.NewClient(boards.Config{
+			Provider:        "azuredevops",
+			OrganizationURL: org,
+			Project:         proj,
+			Repository:      repo,
+			Enabled:         true,
+		})
+		if err != nil {
+			rec.Output = err.Error() + " (ask the user to set FENIX_AZDO_PAT in their host environment, never paste tokens in plain chat)"
+			return
+		}
+		if err := cli.ValidateConnection(ctx); err != nil {
+			rec.Output = fmt.Sprintf("could not connect to Azure DevOps: %v", err)
+			return
+		}
+		e.Board = cli
+		rec.Success = true
+		rec.Output = fmt.Sprintf("Connected to Azure DevOps project %q (%s). You can now call board_sync with create_work_item, update_state, or create_pr.", proj, org)
+		return
+	}
+
 	if op == "create_pr" {
 		src := strParam(params, "source_branch")
 		rec.Summary = fmt.Sprintf("Creó Pull Request en Board/Repo (%s)", src)

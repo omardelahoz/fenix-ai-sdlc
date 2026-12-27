@@ -603,29 +603,6 @@
             </div>
             <button onclick="saveConfig()">Guardar permisos</button>
           </div>
-
-          <div class="card" style="max-width:740px">
-            <h2>🔗 Integración Azure DevOps (Boards & Repos)</h2>
-            <p style="font-size:0.82rem;color:var(--muted);margin:0 0 14px">
-              Permite que los agentes (<code>product-analyst</code>, desarrolladores, QA y <code>devops-engineer</code>) creen Épicas/Historias/Tareas, muevan tarjetas en el Board y abran Pull Requests bajo <code>ExecutionGuard</code>.
-            </p>
-            <div class="two-col">
-              <div class="field"><label>URL de Organización</label><input type="text" id="azOrgUrl" placeholder="https://dev.azure.com/mi-organizacion" /></div>
-              <div class="field"><label>Proyecto en Azure DevOps</label><input type="text" id="azProject" placeholder="Ej. MochilaApp" /></div>
-              <div class="field"><label>Repositorio (opcional)</label><input type="text" id="azRepo" placeholder="Por defecto igual al proyecto" /></div>
-              <div class="field"><label>Personal Access Token (PAT)</label><input type="password" id="azPat" placeholder="Dejar vacío para usar FENIX_AZDO_PAT o el guardado" /></div>
-            </div>
-            <div class="field">
-              <label style="display:flex;align-items:center;gap:8px;text-transform:none;font-size:0.86rem;color:var(--text)">
-                <input type="checkbox" id="azEnabled" style="width:auto" /> Habilitar sincronización de agentes con Azure DevOps para este proyecto
-              </label>
-            </div>
-            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-              <button onclick="saveAzureDevOps()">Guardar integración</button>
-              <button class="secondary" onclick="testAzureDevOps()">🔌 Probar conexión</button>
-              <span id="azStatusMsg" style="font-size:0.82rem;color:var(--muted)"></span>
-            </div>
-          </div>
         </section>
       </div>
     </div>
@@ -792,15 +769,6 @@
         document.getElementById('permGitPR').value = st.permissions.git_push_and_pr || 'ALLOW';
         document.getElementById('permShell').value = st.permissions.custom_shell || 'ASK';
         document.getElementById('permBoard').value = st.permissions.board_ops || 'ALLOW';
-      }
-      if (st.board_config && document.activeElement?.id !== 'azOrgUrl' && document.activeElement?.id !== 'azProject' && document.activeElement?.id !== 'azRepo' && document.activeElement?.id !== 'azPat') {
-        document.getElementById('azOrgUrl').value = st.board_config.organization_url || '';
-        document.getElementById('azProject').value = st.board_config.project || '';
-        document.getElementById('azRepo').value = st.board_config.repository || '';
-        document.getElementById('azEnabled').checked = !!st.board_config.enabled;
-        if (st.board_config.has_pat && !document.getElementById('azPat').value) {
-          document.getElementById('azPat').placeholder = '•••••••• (PAT guardado o FENIX_AZDO_PAT activo)';
-        }
       }
 
       renderDashboard(ws, kpis, rep);
@@ -1972,47 +1940,6 @@
       document.getElementById('cfgSavedMsg').textContent = '✓ Guardado';
       setTimeout(() => { document.getElementById('cfgSavedMsg').textContent = ''; }, 2500);
       refreshStatus();
-    }
-
-    async function saveAzureDevOps() {
-      const msg = document.getElementById('azStatusMsg');
-      const res = await fetch('/api/integrations/azuredevops', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          organization_url: document.getElementById('azOrgUrl').value.trim(),
-          project: document.getElementById('azProject').value.trim(),
-          repository: document.getElementById('azRepo').value.trim(),
-          pat: document.getElementById('azPat').value.trim(),
-          enabled: document.getElementById('azEnabled').checked
-        })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) { msg.style.color = 'var(--red)'; msg.textContent = data.error || 'Error al guardar'; return; }
-      document.getElementById('azPat').value = '';
-      msg.style.color = 'var(--green)';
-      msg.textContent = '✓ Configuración de Azure DevOps guardada';
-      refreshStatus();
-    }
-
-    async function testAzureDevOps() {
-      const msg = document.getElementById('azStatusMsg');
-      msg.style.color = 'var(--muted)';
-      msg.textContent = 'Probando conexión...';
-      const res = await fetch('/api/integrations/azuredevops/test', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          organization_url: document.getElementById('azOrgUrl').value.trim(),
-          project: document.getElementById('azProject').value.trim(),
-          repository: document.getElementById('azRepo').value.trim(),
-          pat: document.getElementById('azPat').value.trim()
-        })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) { msg.style.color = 'var(--red)'; msg.textContent = '✗ ' + (data.error || 'Error de conexión'); return; }
-      msg.style.color = 'var(--green)';
-      msg.textContent = '✓ ' + (data.message || 'Conexión exitosa');
     }
 
     async function openDeliverableFile(name) {
