@@ -98,8 +98,17 @@ func NewServer(workspaceDir, agentsDir, artifactsDir string, resolver ProviderRe
 	}
 
 	if s.db != nil {
-		if p, err := s.db.UpsertProject(filepath.Base(workspaceDir), workspaceDir, "Workspace inicial"); err == nil && p != nil {
-			s.activeProjectID = p.ID
+		if savedID, ok := s.db.GetSetting("active_project_id"); ok && savedID != "" {
+			if p, err := s.db.GetProject(savedID); err == nil && p != nil {
+				s.activeProjectID = p.ID
+				s.workspaceDir = p.RootPath
+				s.artifactsDir = filepath.Join(p.RootPath, "_fenix", "artifacts")
+			}
+		}
+		if s.activeProjectID == "" {
+			if p, err := s.db.UpsertProject(filepath.Base(workspaceDir), workspaceDir, "Workspace inicial"); err == nil && p != nil {
+				s.activeProjectID = p.ID
+			}
 		}
 		if defProv, ok := s.db.GetSetting("default_provider"); ok {
 			s.defaultProvider = defProv
@@ -500,6 +509,24 @@ func (s *Server) handleEmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Auto-fallback to the workspace's first registered WDL event if req.Event is not declared.
+	if avail := ch.Workspace.EventNames(); len(avail) > 0 {
+		matched := false
+		for _, ev := range avail {
+			if strings.EqualFold(ev, req.Event) {
+				req.Event = ev
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			req.Event = avail[0]
+		}
+	}
+	if req.FDLPath == "" && len(ch.Workspace.FDLFiles) > 0 {
+		req.FDLPath = ch.Workspace.FDLFiles[0]
+	}
+
 	gateHandler := runtime.SuspendOnGateHandler
 	if req.AutoApprove {
 		gateHandler = runtime.AutoApproveGateHandler
@@ -783,6 +810,10 @@ func (s *Server) switchActiveProject(proj *storage.Project) {
 	s.lastCodeGen = nil
 	s.pendingClarification = nil
 	s.mu.Unlock()
+
+	if s.db != nil {
+		_ = s.db.SetSetting("active_project_id", proj.ID)
+	}
 
 	s.loadExistingReport()
 	if pend, err := clarification.LoadPending(filepath.Dir(s.artifactsDir)); err == nil {

@@ -938,7 +938,10 @@
           </button>`;
         }).join('');
       } else {
-        stepper.innerHTML = '<div style="color:var(--muted);font-size:0.84rem">Pulsa "▶ Ejecutar flujo" o crea una nueva solicitud para ver el progreso paso a paso.</div>';
+        const lastFail = (st.feed || []).slice().reverse().find(e => e.type === 'workflow.failed');
+        stepper.innerHTML = lastFail
+          ? `<div style="color:#fca5a5;background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.4);padding:10px 14px;border-radius:10px;font-size:0.84rem;width:100%"><strong>Error en ejecución:</strong> ${esc(lastFail.payload?.error || 'Error desconocido')}</div>`
+          : '<div style="color:var(--muted);font-size:0.84rem">Pulsa "▶ Ejecutar flujo" o crea una nueva solicitud para ver el progreso paso a paso.</div>';
       }
 
       renderClarificationCard();
