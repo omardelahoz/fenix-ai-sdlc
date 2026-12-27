@@ -143,6 +143,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/agents/file", s.handleAgentFileSave)
 	mux.HandleFunc("/api/agents/toggle", s.handleAgentToggle)
 	mux.HandleFunc("/api/policies", s.handlePolicies)
+	mux.HandleFunc("/api/policies/detail", s.handlePolicyDetail)
+	mux.HandleFunc("/api/policies/file", s.handlePolicyFileSave)
 	mux.HandleFunc("/api/requests", s.handleRequests)
 	mux.HandleFunc("/api/clarifications/answer", s.handleClarificationAnswer)
 	mux.HandleFunc("/api/history", s.handleHistory)
@@ -1127,9 +1129,90 @@ func (s *Server) handlePolicies(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusCreated, map[string]any{"status": "created", "id": id, "path": polPath})
 		return
 
+	case http.MethodDelete:
+		id := filepath.Base(strings.TrimSpace(r.URL.Query().Get("id")))
+		if id == "" || id == "." || strings.Contains(id, "..") {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid policy id"})
+			return
+		}
+		polPath := filepath.Join(wsDir, ".fenix", "policies", id+".md")
+		if _, err := os.Stat(polPath); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "only project/custom policies can be deleted; base system policies remain intact"})
+			return
+		}
+		if err := os.Remove(polPath); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		s.broadcast("policy.deleted", map[string]any{"id": id})
+		writeJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+		return
+
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+func (s *Server) handlePolicyDetail(w http.ResponseWriter, r *http.Request) {
+	id := filepath.Base(strings.TrimSpace(r.URL.Query().Get("id")))
+	if id == "" || id == "." {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id is required"})
+		return
+	}
+	s.mu.RLock()
+	wsDir := s.workspaceDir
+	s.mu.RUnlock()
+
+	list, _ := policies.LoadLayeredPolicies(filepath.Join("fenix-system", "policies"), filepath.Join(wsDir, ".fenix", "policies"))
+	for _, p := range list {
+		if p.ID == id {
+			raw, _ := os.ReadFile(p.SourceFile)
+			writeJSON(w, http.StatusOK, map[string]any{
+				"policy":  p,
+				"content": string(raw),
+			})
+			return
+		}
+	}
+	writeJSON(w, http.StatusNotFound, map[string]string{"error": "policy not found"})
+}
+
+func (s *Server) handlePolicyFileSave(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		ID      string `json:"id"`
+		Content string `json:"content"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	id := filepath.Base(strings.TrimSpace(body.ID))
+	if id == "" || id == "." || strings.Contains(id, "..") {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid policy id"})
+		return
+	}
+
+	s.mu.RLock()
+	wsDir := s.workspaceDir
+	s.mu.RUnlock()
+
+	// Always save customizations to the project layer (.fenix/policies/) so base SHA-256 catalog stays intact.
+	polDir := filepath.Join(wsDir, ".fenix", "policies")
+	if err := os.MkdirAll(polDir, 0o755); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	polPath := filepath.Join(polDir, id+".md")
+	if err := os.WriteFile(polPath, []byte(body.Content), 0o644); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	s.broadcast("policy.updated", map[string]any{"id": id, "path": polPath})
+	writeJSON(w, http.StatusOK, map[string]string{"status": "saved", "id": id})
 }
 
 func (s *Server) handleRequests(w http.ResponseWriter, r *http.Request) {
