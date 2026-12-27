@@ -319,6 +319,26 @@ func (s *Server) handleOrchestrateResume(w http.ResponseWriter, r *http.Request)
 		if strings.EqualFold(body.Decision, "reject") {
 			body.Answer = "Human DENIED the requested action/command. " + strings.TrimSpace(body.Comment) + " Continue without running that command or propose an alternative."
 		} else {
+			if strings.EqualFold(body.Decision, "approve_always") && plan.Steps[idx].LoopResult != nil {
+				if cmdPrefix := extractQuotedCommandBinary(plan.Steps[idx].LoopResult.Summary); cmdPrefix != "" {
+					pol := s.loadProjectPermissions(activeProjID)
+					exists := false
+					for _, a := range pol.AllowedCommands {
+						if strings.EqualFold(a, cmdPrefix) {
+							exists = true
+							break
+						}
+					}
+					if !exists {
+						pol.AllowedCommands = append(pol.AllowedCommands, cmdPrefix)
+						if s.db != nil {
+							if raw, err := json.Marshal(pol); err == nil {
+								_ = s.db.SetSetting("permissions:"+activeProjID, string(raw))
+							}
+						}
+					}
+				}
+			}
 			body.Answer = "Human APPROVED the requested action/command. " + strings.TrimSpace(body.Comment) + " Proceed and continue your task."
 		}
 		plan.Steps[idx].Status = "Running"
@@ -650,4 +670,24 @@ func (s *Server) handleAzureDevOpsTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "connected", "message": "Conexión verificada con Azure DevOps"})
+}
+
+func extractQuotedCommandBinary(summary string) string {
+	// Parses e.g. `Action requires human approval (SEC-POLICY-SHELL-CMD): command "az --version" is outside...`
+	marker := `command "`
+	idx := strings.Index(summary, marker)
+	if idx < 0 {
+		return ""
+	}
+	rest := summary[idx+len(marker):]
+	end := strings.Index(rest, `"`)
+	if end <= 0 {
+		return ""
+	}
+	cmd := strings.TrimSpace(rest[:end])
+	fields := strings.Fields(cmd)
+	if len(fields) == 0 {
+		return ""
+	}
+	return strings.ToLower(fields[0])
 }

@@ -53,8 +53,9 @@ type PermissionPolicy struct {
 	DeleteInProject     Decision `json:"delete_in_project"`     // ASK (default) or DENY
 	InstallDependencies Decision `json:"install_dependencies"`  // ALLOW, ASK (default), DENY
 	GitPushAndPR        Decision `json:"git_push_and_pr"`       // ALLOW (default), ASK, DENY
-	CustomShell         Decision `json:"custom_shell"`          // ASK (default) or DENY
-	BoardOps            Decision `json:"board_ops"`             // ALLOW (default), ASK, DENY
+	CustomShell         Decision `json:"custom_shell"`               // ALLOW, ASK (default) or DENY
+	BoardOps            Decision `json:"board_ops"`                  // ALLOW (default), ASK, DENY
+	AllowedCommands     []string `json:"allowed_commands,omitempty"` // User-approved "Allow Always" command prefixes
 }
 
 // DefaultPermissionPolicy returns Fénix's safe default permissions.
@@ -106,6 +107,9 @@ func (g *ExecutionGuard) WithPolicy(p PermissionPolicy) *ExecutionGuard {
 	}
 	if isValidDecision(p.BoardOps) {
 		def.BoardOps = p.BoardOps
+	}
+	if len(p.AllowedCommands) > 0 {
+		def.AllowedCommands = append([]string{}, p.AllowedCommands...)
 	}
 	g.policy = def
 	return g
@@ -247,16 +251,46 @@ func (g *ExecutionGuard) evaluateCommand(binary string, args []string) GuardDeci
 			return GuardDecision{Decision: g.policy.InstallDependencies, RuleID: "SEC-POLICY-DEPENDENCY", Reason: "JS dependency installation governed by project policy"}
 		}
 	case "dotnet":
-		if sub == "build" || sub == "test" || sub == "--info" {
+		if sub == "build" || sub == "test" || sub == "--info" || sub == "--version" || sub == "restore" {
 			return GuardDecision{Decision: DecisionAllow, RuleID: "SEC-ALLOW-DOTNET-BUILD", Reason: "allow-listed .NET build/test command"}
 		}
 		if sub == "add" {
 			return GuardDecision{Decision: g.policy.InstallDependencies, RuleID: "SEC-POLICY-DEPENDENCY", Reason: ".NET package addition governed by project policy"}
 		}
+	case "flutter", "dart":
+		if sub == "test" || sub == "analyze" || sub == "build" || sub == "doctor" || sub == "--version" {
+			return GuardDecision{Decision: DecisionAllow, RuleID: "SEC-ALLOW-FLUTTER-BUILD", Reason: "allow-listed Flutter/Dart build/test command"}
+		}
+	case "az":
+		if strings.Contains(fullCmd, " delete") || strings.Contains(fullCmd, " purge") || strings.Contains(fullCmd, " destroy") {
+			return GuardDecision{Decision: DecisionAsk, RuleID: "SEC-ASK-AZ-DESTRUCTIVE", Reason: "destructive Azure CLI command requires explicit approval"}
+		}
+		if sub == "--version" || sub == "version" || sub == "account" || sub == "devops" || sub == "boards" || sub == "repos" {
+			return GuardDecision{Decision: DecisionAllow, RuleID: "SEC-ALLOW-AZ-SAFE", Reason: "allow-listed Azure CLI / DevOps command"}
+		}
+	case "gh":
+		if strings.Contains(fullCmd, " delete") {
+			return GuardDecision{Decision: DecisionAsk, RuleID: "SEC-ASK-GH-DELETE", Reason: "destructive GitHub CLI command requires explicit approval"}
+		}
+		if sub == "--version" || sub == "auth" || sub == "repo" || sub == "pr" || sub == "issue" || sub == "status" {
+			return GuardDecision{Decision: DecisionAllow, RuleID: "SEC-ALLOW-GH-SAFE", Reason: "allow-listed GitHub CLI command"}
+		}
 	case "pytest":
 		return GuardDecision{Decision: DecisionAllow, RuleID: "SEC-ALLOW-PYTEST", Reason: "allow-listed Python test runner"}
 	case "git":
 		return g.evaluateGit(sub, "", args)
+	}
+
+	// Project-level "Allow Always" commands explicitly approved by the user
+	for _, allowed := range g.policy.AllowedCommands {
+		pat := strings.ToLower(strings.TrimSpace(allowed))
+		if pat != "" && (baseBin == pat || fullCmd == pat || strings.HasPrefix(fullCmd, pat+" ")) {
+			return GuardDecision{
+				Decision: DecisionAllow,
+				RuleID:   "SEC-ALLOW-USER-ALWAYS",
+				Reason:   fmt.Sprintf("command %q is in project Allow-Always list (%q)", fullCmd, allowed),
+			}
+		}
 	}
 
 	// Tier 2: Any other shell/PowerShell command follows project policy (ASK or DENY)
