@@ -250,8 +250,8 @@
         <section id="view-projects" class="view">
           <div class="page-head">
             <div>
-              <h1>Proyectos registrados (Multi-Ruta)</h1>
-              <p>Controla proyectos en cualquier disco o carpeta (ej. <code>C:\proyectos\dh</code>, <code>D:\pro\info</code>) desde una sola instalación de Fénix.</p>
+              <h1>Proyectos</h1>
+              <p>Gestiona todos tus proyectos desde una sola instalación de Fénix.</p>
             </div>
             <button onclick="document.getElementById('addProjectCard').style.display='block'">+ Agregar / Crear proyecto</button>
           </div>
@@ -259,12 +259,19 @@
           <div id="addProjectCard" class="card" style="display:none">
             <h2>Registrar carpeta existente o crear proyecto nuevo</h2>
             <div class="two-col">
-              <div class="field"><label>Nombre del proyecto</label><input type="text" id="newProjName" placeholder="Ej. DH Platform" /></div>
+              <div class="field"><label>Nombre del proyecto</label><input type="text" id="newProjName" placeholder="Ej. MocilaApp" /></div>
               <div class="field"><label>Ruta base en tu máquina</label><input type="text" id="newProjPath" placeholder="Ej. C:\proyectos\dh o D:\pro\info" /></div>
             </div>
-            <div class="two-col">
-              <div class="field"><label>Descripción (opcional)</label><input type="text" id="newProjDesc" placeholder="Breve descripción del producto" /></div>
-              <div class="field"><label>Stack (solo si creas proyecto nuevo)</label><input type="text" id="newProjStack" value="Go" placeholder="Go, Node.js, Python, .NET..." /></div>
+            <div class="field">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:7px">
+                <label style="margin:0">Descripción del proyecto (soporta Markdown .md)</label>
+                <div class="mode-toggle">
+                  <button type="button" id="btnProjDescEdit" class="active" onclick="setProjDescMode('edit')">Escribir</button>
+                  <button type="button" id="btnProjDescPrev" onclick="setProjDescMode('preview')">Preview</button>
+                </div>
+              </div>
+              <textarea id="newProjDesc" style="min-height:130px;font-family:ui-monospace,Consolas,monospace;font-size:0.84rem" placeholder="# Visión del producto&#10;&#10;Describe en texto libre o Markdown (.md) qué hace el proyecto, sus módulos principales, usuarios o reglas clave..."></textarea>
+              <div id="newProjDescPreview" class="md-preview" style="display:none;min-height:130px"></div>
             </div>
             <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
               <button onclick="registerProject(false)">📁 Registrar carpeta existente</button>
@@ -812,22 +819,37 @@
       }).join('') || '<div class="card" style="color:var(--muted)">Sin proyectos registrados aún.</div>';
     }
 
+    function setProjDescMode(mode) {
+      document.getElementById('btnProjDescEdit').classList.toggle('active', mode === 'edit');
+      document.getElementById('btnProjDescPrev').classList.toggle('active', mode === 'preview');
+      const ta = document.getElementById('newProjDesc');
+      const pv = document.getElementById('newProjDescPreview');
+      if (mode === 'preview') {
+        pv.innerHTML = renderMarkdown(ta.value || '*Sin descripción aún.*');
+        pv.style.display = 'block';
+        ta.style.display = 'none';
+      } else {
+        ta.style.display = 'block';
+        pv.style.display = 'none';
+      }
+    }
+
     async function registerProject(createNew) {
       const root_path = document.getElementById('newProjPath').value.trim();
       const name = document.getElementById('newProjName').value.trim();
       const description = document.getElementById('newProjDesc').value.trim();
-      const stack = document.getElementById('newProjStack').value.trim();
       if (!root_path) { alert('Indica la ruta base del proyecto (ej. C:\\proyectos\\dh).'); return; }
       const res = await fetch('/api/projects', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ name, root_path, description, stack, create: createNew })
+        body: JSON.stringify({ name, root_path, description, create: createNew })
       });
       const data = await res.json();
       if (!res.ok) { alert(data.error || 'No se pudo registrar el proyecto'); return; }
       document.getElementById('newProjName').value = '';
       document.getElementById('newProjPath').value = '';
       document.getElementById('newProjDesc').value = '';
+      setProjDescMode('edit');
       document.getElementById('addProjectCard').style.display = 'none';
       document.getElementById('reqProjectSelect').innerHTML = '';
       refreshStatus();
