@@ -469,6 +469,32 @@ func (s *Server) syncPlanToReportLocked(plan *runtime.OrchestratorPlan) {
 		})
 	}
 	s.lastReport = rep
+	s.saveActivePlanLocked(plan)
+}
+
+func (s *Server) saveActivePlanLocked(plan *runtime.OrchestratorPlan) {
+	if plan == nil || s.artifactsDir == "" {
+		return
+	}
+	_ = os.MkdirAll(s.artifactsDir, 0o755)
+	if raw, err := json.MarshalIndent(plan, "", "  "); err == nil {
+		_ = os.WriteFile(filepath.Join(s.artifactsDir, "orchestrator-plan.json"), raw, 0o644)
+	}
+}
+
+func (s *Server) loadExistingPlan() {
+	raw, err := os.ReadFile(filepath.Join(s.artifactsDir, "orchestrator-plan.json"))
+	if err != nil {
+		return
+	}
+	var plan runtime.OrchestratorPlan
+	if json.Unmarshal(raw, &plan) == nil && len(plan.Steps) > 0 {
+		s.mu.Lock()
+		s.activePlan = &plan
+		s.lastPreflight = plan.Preflight
+		s.syncPlanToReportLocked(&plan)
+		s.mu.Unlock()
+	}
 }
 
 func (s *Server) loadProjectBoardConfig(projectID string) boards.Config {

@@ -124,6 +124,7 @@ func NewServer(workspaceDir, agentsDir, artifactsDir string, resolver ProviderRe
 	}
 
 	s.loadExistingReport()
+	s.loadExistingPlan()
 	if pend, err := clarification.LoadPending(filepath.Dir(s.artifactsDir)); err == nil {
 		s.pendingClarification = pend
 	}
@@ -940,6 +941,7 @@ func (s *Server) switchActiveProject(proj *storage.Project) {
 	}
 
 	s.loadExistingReport()
+	s.loadExistingPlan()
 	if pend, err := clarification.LoadPending(filepath.Dir(s.artifactsDir)); err == nil {
 		s.mu.Lock()
 		s.pendingClarification = pend
