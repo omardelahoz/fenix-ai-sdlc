@@ -54,6 +54,7 @@ type ExecutionRecord struct {
 	StartedAt         time.Time `json:"started_at"`
 	CompletedAt       time.Time `json:"completed_at"`
 	Duration          string    `json:"duration"`
+	ErrorMessage      string    `json:"error_message,omitempty"`
 }
 
 // ApprovalRecord stores a traceable human gate decision.
@@ -280,23 +281,25 @@ func (s *Store) CountRequests() int {
 
 // RecordExecution inserts a pipeline execution history record.
 func (s *Store) RecordExecution(ex ExecutionRecord) error {
+	_, _ = s.db.Exec(`ALTER TABLE executions ADD COLUMN error_message TEXT DEFAULT ''`)
 	_, err := s.db.Exec(
 		`INSERT OR REPLACE INTO executions
-		 (run_id, project_id, request_id, request_title, project_name, provider, status, stages_total, stages_completed, generated_dir, generated_count, policy_manifest_sha, started_at, completed_at, duration)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 (run_id, project_id, request_id, request_title, project_name, provider, status, stages_total, stages_completed, generated_dir, generated_count, policy_manifest_sha, started_at, completed_at, duration, error_message)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		ex.RunID, ex.ProjectID, ex.RequestID, ex.RequestTitle, ex.ProjectName, ex.Provider, ex.Status,
 		ex.StagesTotal, ex.StagesCompleted, ex.GeneratedDir, ex.GeneratedCount, ex.PolicyManifestSHA,
-		ex.StartedAt.UTC().Format(time.RFC3339), ex.CompletedAt.UTC().Format(time.RFC3339), ex.Duration,
+		ex.StartedAt.UTC().Format(time.RFC3339), ex.CompletedAt.UTC().Format(time.RFC3339), ex.Duration, ex.ErrorMessage,
 	)
 	return err
 }
 
 // ListExecutions returns execution history (filtered by projectID if non-empty), newest first.
 func (s *Store) ListExecutions(projectID string, limit int) ([]ExecutionRecord, error) {
+	_, _ = s.db.Exec(`ALTER TABLE executions ADD COLUMN error_message TEXT DEFAULT ''`)
 	if limit <= 0 {
 		limit = 50
 	}
-	query := `SELECT run_id, project_id, request_id, request_title, project_name, provider, status, stages_total, stages_completed, generated_dir, generated_count, policy_manifest_sha, started_at, completed_at, duration FROM executions`
+	query := `SELECT run_id, project_id, request_id, request_title, project_name, provider, status, stages_total, stages_completed, generated_dir, generated_count, policy_manifest_sha, started_at, completed_at, duration, COALESCE(error_message, '') FROM executions`
 	var args []any
 	if projectID != "" {
 		query += ` WHERE project_id = ?`
@@ -316,7 +319,7 @@ func (s *Store) ListExecutions(projectID string, limit int) ([]ExecutionRecord, 
 		var ex ExecutionRecord
 		var sStr, cStr string
 		if err := rows.Scan(&ex.RunID, &ex.ProjectID, &ex.RequestID, &ex.RequestTitle, &ex.ProjectName, &ex.Provider, &ex.Status,
-			&ex.StagesTotal, &ex.StagesCompleted, &ex.GeneratedDir, &ex.GeneratedCount, &ex.PolicyManifestSHA, &sStr, &cStr, &ex.Duration); err != nil {
+			&ex.StagesTotal, &ex.StagesCompleted, &ex.GeneratedDir, &ex.GeneratedCount, &ex.PolicyManifestSHA, &sStr, &cStr, &ex.Duration, &ex.ErrorMessage); err != nil {
 			return nil, err
 		}
 		ex.StartedAt, _ = time.Parse(time.RFC3339, sStr)

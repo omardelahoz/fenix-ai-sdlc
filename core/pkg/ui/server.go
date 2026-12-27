@@ -189,19 +189,20 @@ func (s *Server) broadcast(evType string, payload map[string]any) {
 	case "processor.started":
 		if p, ok := payload["processor"].(string); ok {
 			s.activeProc = p
-			s.upsertLiveProcessorLocked(s.activeStage, p, "Running", "", "")
+			ag, _ := payload["agent"].(string)
+			s.upsertLiveProcessorLocked(s.activeStage, p, ag, "Running", "", "")
 		}
 	case "processor.completed":
 		if p, ok := payload["processor"].(string); ok {
 			deliv, _ := payload["deliverable"].(string)
-			s.upsertLiveProcessorLocked(s.activeStage, p, "Completed", "", deliv)
+			s.upsertLiveProcessorLocked(s.activeStage, p, "", "Completed", "", deliv)
 		}
 		s.activeProc = ""
 	case "processor.failed":
 		p, _ := payload["processor"].(string)
 		errMsg, _ := payload["error"].(string)
 		if p != "" {
-			s.upsertLiveProcessorLocked(s.activeStage, p, "Failed", errMsg, "")
+			s.upsertLiveProcessorLocked(s.activeStage, p, "", "Failed", errMsg, "")
 		}
 		s.activeProc = ""
 	case "gate.suspended":
@@ -253,7 +254,7 @@ func (s *Server) upsertLiveStageLocked(stageName, status string) {
 	})
 }
 
-func (s *Server) upsertLiveProcessorLocked(stageName, procName, status, errMsg, deliverable string) {
+func (s *Server) upsertLiveProcessorLocked(stageName, procName, agentID, status, errMsg, deliverable string) {
 	if stageName == "" || procName == "" {
 		return
 	}
@@ -265,6 +266,9 @@ func (s *Server) upsertLiveProcessorLocked(stageName, procName, status, errMsg, 
 		for j := range s.lastReport.Stages[i].Processors {
 			if s.lastReport.Stages[i].Processors[j].ProcessorName == procName {
 				s.lastReport.Stages[i].Processors[j].Status = status
+				if agentID != "" {
+					s.lastReport.Stages[i].Processors[j].AgentID = agentID
+				}
 				if errMsg != "" {
 					s.lastReport.Stages[i].Processors[j].Error = errMsg
 				}
@@ -276,6 +280,7 @@ func (s *Server) upsertLiveProcessorLocked(stageName, procName, status, errMsg, 
 		}
 		s.lastReport.Stages[i].Processors = append(s.lastReport.Stages[i].Processors, runtime.ProcessorExecutionRecord{
 			ProcessorName:   procName,
+			AgentID:         agentID,
 			Status:          status,
 			DeliverableFile: deliverable,
 			Error:           errMsg,
@@ -659,6 +664,20 @@ func (s *Server) recordRunOutcome(requestID, fdlPath, provName string, started t
 		_ = s.db.UpdateRequestStatus(requestID, reqStatus)
 	}
 
+	errMsg := ""
+	if runErr != nil {
+		errMsg = runErr.Error()
+	} else if rep != nil {
+		for _, st := range rep.Stages {
+			for _, pr := range st.Processors {
+				if pr.Error != "" {
+					errMsg = pr.Error
+					break
+				}
+			}
+		}
+	}
+
 	_ = s.db.RecordExecution(storage.ExecutionRecord{
 		RunID:             fmt.Sprintf("RUN-%d", time.Now().UnixNano()),
 		ProjectID:         activeProjID,
@@ -675,6 +694,7 @@ func (s *Server) recordRunOutcome(requestID, fdlPath, provName string, started t
 		StartedAt:         started,
 		CompletedAt:       time.Now().UTC(),
 		Duration:          time.Since(started).Round(time.Millisecond).String(),
+		ErrorMessage:      errMsg,
 	})
 }
 

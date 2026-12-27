@@ -598,6 +598,17 @@
 
   <button class="help-fab" onclick="openTour(0)">? Ayuda</button>
 
+  <!-- History Detail / Error Modal -->
+  <div id="historyModal" style="display:none;position:fixed;inset:0;background:rgba(5,8,17,0.78);z-index:70;align-items:center;justify-content:center;padding:20px" onclick="if(event.target===this) this.style.display='none'">
+    <div class="card" style="max-width:600px;width:100%;margin:0;border-color:var(--accent)">
+      <div class="viewer-bar">
+        <strong id="histModalTitle" style="font-size:1rem">Detalle de Ejecución</strong>
+        <button class="secondary" style="padding:4px 10px;font-size:0.78rem" onclick="document.getElementById('historyModal').style.display='none'">Cerrar ✕</button>
+      </div>
+      <div id="histModalBody" style="font-size:0.86rem;line-height:1.6"></div>
+    </div>
+  </div>
+
   <div id="tourBackdrop" class="tour-backdrop" onclick="closeTour()"></div>
   <div id="tourSpotlight" class="tour-spotlight"></div>
   <div id="tourPopover" class="tour-popover" role="dialog" aria-modal="true">
@@ -948,20 +959,39 @@
       renderAgentFlowGraph(rep);
       renderExecTabBody();
 
-      // History table
+      // History table (clickable rows open detail/error popup)
       const hist = st.history || [];
       document.getElementById('execHistoryTable').innerHTML = hist.length
         ? `<div class="ev-table-wrap"><table class="ev-table">
-            <thead><tr><th>ID</th><th>Proyecto / Solicitud</th><th>Motor</th><th>Etapas</th><th>Estado</th><th>Duración</th></tr></thead>
-            <tbody>${hist.map(h => `<tr>
+            <thead><tr><th>ID</th><th>Proyecto / Solicitud</th><th>Motor</th><th>Etapas</th><th>Estado</th><th>Duración</th><th></th></tr></thead>
+            <tbody>${hist.map((h, idx) => `<tr style="cursor:pointer" onclick="openHistoryDetail(${idx})">
               <td><code>${esc(h.request_id || h.run_id)}</code></td>
               <td><strong>${esc(h.project_name)}</strong>${h.request_title ? ' — ' + esc(h.request_title) : ''}</td>
               <td>${esc(h.provider)}</td>
               <td>${h.stages_completed}/${h.stages_total}</td>
               <td><span class="badge ${h.status === 'Completed' ? 'green' : h.status === 'Suspended' ? 'yellow' : 'red'}">${esc(h.status)}</span></td>
               <td>${esc(h.duration)}</td>
+              <td><span style="color:var(--blue);font-size:0.76rem">Ver →</span></td>
             </tr>`).join('')}</tbody></table></div>`
         : '<div style="color:var(--muted);font-size:0.84rem">Sin ejecuciones registradas aún.</div>';
+    }
+
+    function openHistoryDetail(idx) {
+      const h = (st.history || [])[idx];
+      if (!h) return;
+      document.getElementById('histModalTitle').textContent = `${h.request_id || h.run_id} — ${h.project_name}`;
+      const errBlock = h.error_message
+        ? `<div style="margin-top:12px;padding:12px;border-radius:8px;background:rgba(239,68,68,0.14);border:1px solid rgba(239,68,68,0.45);color:#fca5a5;font-family:ui-monospace,Consolas,monospace;font-size:0.78rem;white-space:pre-wrap">${esc(h.error_message)}</div>`
+        : (h.status === 'Failed' ? '<div style="margin-top:12px;color:var(--muted);font-size:0.8rem">Ejecución anterior al registro detallado de errores.</div>' : '');
+      document.getElementById('histModalBody').innerHTML = `
+        <div><strong>Estado:</strong> <span class="badge ${h.status === 'Completed' ? 'green' : h.status === 'Suspended' ? 'yellow' : 'red'}">${esc(h.status)}</span></div>
+        <div><strong>Motor IA:</strong> ${esc(h.provider)} · <strong>Duración:</strong> ${esc(h.duration)}</div>
+        <div><strong>Etapas completadas:</strong> ${h.stages_completed} de ${h.stages_total}</div>
+        ${h.generated_dir ? `<div><strong>Código generado:</strong> <code>${esc(h.generated_dir)}</code> (${h.generated_count || 0} archivos)</div>` : ''}
+        ${h.policy_manifest_sha ? `<div><strong>Políticas SHA-256:</strong> <code>${esc(h.policy_manifest_sha.slice(0, 16))}...</code></div>` : ''}
+        ${errBlock}
+      `;
+      document.getElementById('historyModal').style.display = 'flex';
     }
 
     function renderExecTabBody() {
@@ -1196,6 +1226,48 @@
       setTimeout(refreshStatus, 250);
     }
 
+    const AGENT_HUMAN_NAMES = {
+      'product-analyst': 'Product Analyst',
+      'ui-ux-designer': 'UI/UX Designer',
+      'solution-architect': 'Solution Architect',
+      'backend-developer': 'Backend Developer',
+      'frontend-developer': 'Frontend Developer',
+      'database-expert': 'Database Expert',
+      'qa-engineer': 'QA Engineer',
+      'code-reviewer': 'Code Reviewer',
+      'devops-engineer': 'DevOps Engineer'
+    };
+
+    const STAGE_ACTIVITIES = {
+      Discovery: 'Analizando visión y usuarios',
+      Analysis: 'Analizando alcance y riesgos',
+      Requirements: 'Definiendo historias y criterios',
+      Design: 'Diseñando arquitectura y UI',
+      Architecture: 'Diseñando arquitectura y APIs',
+      Implementation: 'Escribiendo código fuente',
+      Development: 'Implementando módulos y tests',
+      Testing: 'Ejecutando pruebas reales',
+      Review: 'Auditando calidad y seguridad',
+      Deployment: 'Preparando paquete de entrega'
+    };
+
+    function resolveAgentDisplay(stage, primaryProc) {
+      const id = primaryProc?.agent_id || '';
+      if (id && AGENT_HUMAN_NAMES[id]) return AGENT_HUMAN_NAMES[id];
+      if (id) return id;
+      const pn = (primaryProc?.processor_name || stage.stage_name || '').toLowerCase();
+      if (pn.includes('discovery') || pn.includes('requirement') || pn.includes('analysis')) return 'Product Analyst';
+      if (pn.includes('uiux') || pn.includes('ux')) return 'UI/UX Designer';
+      if (pn.includes('arch') || pn.includes('design')) return 'Solution Architect';
+      if (pn.includes('backend') || pn.includes('dev')) return 'Backend Developer';
+      if (pn.includes('frontend')) return 'Frontend Developer';
+      if (pn.includes('database')) return 'Database Expert';
+      if (pn.includes('test') || pn.includes('qa')) return 'QA Engineer';
+      if (pn.includes('review')) return 'Code Reviewer';
+      if (pn.includes('deploy')) return 'DevOps Engineer';
+      return primaryProc?.processor_name || hStage(stage.stage_name);
+    }
+
     function renderAgentFlowGraph(rep) {
       const el = document.getElementById('agentFlowGraph');
       if (!el) return;
@@ -1210,9 +1282,9 @@
         (st.approvals || []).filter(a => a.decision === 'request_changes').map(a => a.stage_name)
       );
 
-      const nodeW = 148, nodeH = 62, gapX = 48, padX = 20, topY = 46;
-      const totalW = Math.max(600, padX * 2 + stages.length * nodeW + (stages.length - 1) * gapX);
-      const totalH = 132;
+      const nodeW = 192, nodeH = 74, gapX = 48, padX = 20, topY = 46;
+      const totalW = Math.max(660, padX * 2 + stages.length * nodeW + (stages.length - 1) * gapX);
+      const totalH = 144;
 
       let defs = `<defs>
         <marker id="arrowYellow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
@@ -1235,7 +1307,8 @@
         const y = topY;
         const procs = s.processors || [];
         const primaryProc = procs[0] || {};
-        const agentLabel = primaryProc.agent_id || hStage(s.stage_name);
+        const agentName = resolveAgentDisplay(s, primaryProc);
+        const activityLabel = STAGE_ACTIVITIES[s.stage_name] || hStage(s.stage_name);
         const healCount = procs.reduce((acc, p) => acc + (p.self_heal_attempts || 0), 0);
         const extraAttempts = procs.reduce((acc, p) => acc + Math.max(0, (p.attempts || 1) - 1), 0);
         const wasReturned = reworkStages.has(s.stage_name) || extraAttempts > 0;
@@ -1266,12 +1339,12 @@
         let stroke = '#334155', fill = '#131a2a', dotColor = '#64748b', statusTxt = s.status;
         let pulse = '';
         if (s.status === 'Running') {
-          stroke = '#22c55e'; fill = 'rgba(34,197,94,0.14)'; dotColor = '#22c55e'; statusTxt = 'Trabajando...';
+          stroke = '#22c55e'; fill = 'rgba(34,197,94,0.14)'; dotColor = '#22c55e'; statusTxt = 'Trabajando ahora...';
           pulse = `<rect x="${x - 3}" y="${y - 3}" width="${nodeW + 6}" height="${nodeH + 6}" rx="12" fill="none" stroke="#22c55e" stroke-width="2" class="pulse-node" />`;
         } else if (s.status === 'Completed') {
-          stroke = '#eab308'; fill = 'rgba(234,179,8,0.12)'; dotColor = '#eab308'; statusTxt = i < stages.length - 1 ? 'Pasó tarea →' : 'Finalizado ✓';
+          stroke = '#eab308'; fill = 'rgba(234,179,8,0.12)'; dotColor = '#eab308'; statusTxt = i < stages.length - 1 ? 'Entregó y pasó →' : 'Finalizado ✓';
         } else if (s.status === 'Suspended') {
-          stroke = '#f97316'; fill = 'rgba(249,115,22,0.14)'; dotColor = '#f97316'; statusTxt = '⏸ En revisión';
+          stroke = '#f97316'; fill = 'rgba(249,115,22,0.14)'; dotColor = '#f97316'; statusTxt = '⏸ Esperando aprobación';
         } else if (s.status === 'Failed' || s.status === 'Rejected') {
           stroke = '#ef4444'; fill = 'rgba(239,68,68,0.14)'; dotColor = '#ef4444';
         }
@@ -1280,9 +1353,9 @@
           ${pulse}
           <rect x="${x}" y="${y}" width="${nodeW}" height="${nodeH}" rx="10" fill="${fill}" stroke="${stroke}" stroke-width="2" />
           <circle cx="${x + 14}" cy="${y + 20}" r="5" fill="${dotColor}" />
-          <text x="${x + 25}" y="${y + 24}" fill="#ffffff" font-size="11.5" font-weight="700">${esc(hStage(s.stage_name).slice(0, 16))}</text>
-          <text x="${x + 12}" y="${y + 40}" fill="#93a4c3" font-size="10">${esc(String(agentLabel).slice(0, 20))}</text>
-          <text x="${x + 12}" y="${y + 54}" fill="${dotColor}" font-size="9.5" font-weight="700">${esc(statusTxt)}</text>
+          <text x="${x + 25}" y="${y + 24}" fill="#ffffff" font-size="12" font-weight="700">🤖 ${esc(agentName.slice(0, 20))}</text>
+          <text x="${x + 12}" y="${y + 43}" fill="#cbd5e1" font-size="10">${esc(activityLabel.slice(0, 28))}</text>
+          <text x="${x + 12}" y="${y + 60}" fill="${dotColor}" font-size="9.5" font-weight="700">${esc(statusTxt)}</text>
         </g>`;
       });
 
