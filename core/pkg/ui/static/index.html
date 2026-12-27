@@ -331,11 +331,17 @@
               <h1 id="execTitle">Seguimiento de ejecución</h1>
               <p id="execCrumb">Selecciona un proyecto o crea una solicitud para ver el progreso en vivo.</p>
             </div>
-            <div style="display:flex;gap:8px;align-items:center">
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
               <span id="execStatusBadge" class="badge">Listo</span>
-              <button id="btnQuickRun" class="secondary" onclick="quickStartPipeline()">▶ Ejecutar flujo</button>
+              <button class="secondary" onclick="runEnvPreflight()">🔍 Verificar Entorno</button>
+              <button onclick="startAutonomousCycle()">🤖 Ciclo Autogestionado</button>
+              <button id="btnQuickRun" class="secondary" onclick="quickStartPipeline()">▶ Flujo WDL</button>
             </div>
           </div>
+
+          <div id="envPreflightCard" class="card" style="display:none;border-color:var(--border)"></div>
+
+          <div id="orchAskCard" class="card" style="display:none;border-color:var(--accent);background:rgba(249,115,22,0.08)"></div>
 
           <div id="clarificationCard" class="card" style="display:none;border-color:var(--blue);background:rgba(56,189,248,0.06)">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap">
@@ -381,6 +387,7 @@
 
             <div class="subtabs">
               <button class="subtab active" data-sub="summary" onclick="setExecTab('summary')">Resumen</button>
+              <button class="subtab" data-sub="tools" onclick="setExecTab('tools')">🛠 Bitácora del Agente</button>
               <button class="subtab" data-sub="req" onclick="setExecTab('req')">Requerimientos</button>
               <button class="subtab" data-sub="agents" onclick="setExecTab('agents')">Agentes y Políticas</button>
               <button class="subtab" data-sub="deliverables" onclick="setExecTab('deliverables')">Entregables y Evidencias</button>
@@ -1019,15 +1026,149 @@
           ${rep?.generated_dir ? `<div style="margin-bottom:12px"><span class="badge green">💾 Código generado: ${esc(rep.generated_dir)} (${(rep.generated_files || []).length} archivos)</span></div>` : ''}
           ${evs.length ? `<div class="ev-table-wrap"><table class="ev-table"><thead><tr><th>Validador</th><th>Control</th><th>Comando</th><th>Estado</th><th>Evidencia</th></tr></thead><tbody>${evRows}</tbody></table></div>` : '<div style="color:var(--muted);font-size:0.84rem">Sin evidencias de validación registradas en esta etapa.</div>'}
         `;
+      } else if (currentExecTab === 'tools') {
+        const logs = (st.tool_log || []).slice().reverse();
+        box.innerHTML = logs.length
+          ? logs.map(t => {
+              const gClass = t.guard_decision === 'ALLOW' ? 'green' : t.guard_decision === 'DENY' ? 'red' : 'yellow';
+              const sClass = t.success ? 'green' : 'red';
+              return `<div style="background:var(--panel-2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:8px">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                  <div>
+                    <span class="badge blue">#${t.step} · ${esc(t.agent_id)}</span>
+                    <strong style="margin-left:6px;color:#fff">${esc(t.tool)}</strong>
+                    <span style="margin-left:6px;font-size:0.82rem;color:var(--muted)">${esc(t.summary)}</span>
+                  </div>
+                  <div style="display:flex;gap:6px;align-items:center">
+                    <span class="badge ${gClass}">Guard: ${esc(t.guard_decision || 'ALLOW')}</span>
+                    <span class="badge ${sClass}">${t.success ? 'OK' : 'FAIL (exit ' + (t.exit_code || 1) + ')'}</span>
+                    <span style="font-size:0.74rem;color:var(--muted)">${t.duration_ms || 0}ms</span>
+                  </div>
+                </div>
+                ${(t.files_touched || []).length ? `<div style="margin-top:6px;font-size:0.76rem;color:var(--blue)">Archivos: ${t.files_touched.map(f => `<code>${esc(f)}</code>`).join(' ')}</div>` : ''}
+                ${t.output ? `<details style="margin-top:6px"><summary style="cursor:pointer;font-size:0.76rem;color:var(--muted)">Ver salida / evidencia</summary><pre class="raw-view" style="display:block;max-height:200px;margin-top:6px;font-size:0.74rem">${esc(t.output)}</pre></details>` : ''}
+              </div>`;
+            }).join('')
+          : '<div style="color:var(--muted);font-size:0.84rem">Sin llamadas a herramientas registradas aún. Inicia un <strong>🤖 Ciclo Autogestionado</strong> para ver aquí cada comando, archivo creado/modificado y resultado de prueba paso a paso.</div>';
       } else if (currentExecTab === 'activity') {
         box.innerHTML = `<div class="feed">${(st.feed || []).slice().reverse().map(ev => `<div class="feed-item"><span style="color:var(--blue);font-weight:700">${esc(ev.type)}</span> ${esc(JSON.stringify(ev.payload || {}))}</div>`).join('') || 'Sin eventos.'}</div>`;
       }
+      renderPreflightAndOrchCards();
+    }
+
+    function renderPreflightAndOrchCards() {
+      const pfCard = document.getElementById('envPreflightCard');
+      const pf = st?.preflight;
+      if (pfCard) {
+        if (!pf) {
+          pfCard.style.display = 'none';
+        } else {
+          pfCard.style.display = 'block';
+          const avail = (pf.detected || []).filter(d => d.available);
+          const missing = pf.missing || [];
+          pfCard.style.borderColor = pf.has_blockers ? 'var(--red)' : 'var(--green)';
+          pfCard.innerHTML = `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+              <strong style="color:#fff">🔍 Environment Preflight (${esc(pf.os)}/${esc(pf.arch)})</strong>
+              <span class="badge ${pf.has_blockers ? 'red' : 'green'}">${pf.has_blockers ? missing.length + ' requisito(s) faltante(s)' : 'Entorno listo'}</span>
+            </div>
+            <div style="font-size:0.8rem;color:var(--muted);margin-bottom:8px">${esc(pf.summary || '')}</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:${missing.length ? '10px' : '0'}">
+              ${avail.map(d => `<span class="badge green">✓ ${esc(d.name)}</span>`).join('')}
+            </div>
+            ${missing.length ? `<div style="background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.35);border-radius:8px;padding:10px 12px;font-size:0.8rem">
+              ${missing.map(m => `<div style="margin-bottom:6px"><strong style="color:#fca5a5">⚠ Falta ${esc(m.requirement)} (${esc(m.stack_hint)})</strong><ul style="margin:4px 0 0 18px;padding:0;color:var(--text)">${(m.suggestions || []).map(s => `<li>${esc(s)}</li>`).join('')}</ul></div>`).join('')}
+            </div>` : ''}
+          `;
+        }
+      }
+
+      const askCard = document.getElementById('orchAskCard');
+      const plan = st?.orchestrator_plan;
+      if (!askCard) return;
+      const activeStep = plan && plan.steps && plan.steps[plan.active_step_idx];
+      if (activeStep && activeStep.status === 'AwaitingUser' && activeStep.loop_result) {
+        const lr = activeStep.loop_result;
+        const qKey = `${plan.active_step_idx}|${lr.pending_question}`;
+        askCard.style.display = 'block';
+        if (askCard.dataset.qKey !== qKey) {
+          askCard.dataset.qKey = qKey;
+          askCard.innerHTML = `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+              <strong style="color:var(--accent)">💬 Pregunta en caliente de ${esc(activeStep.agent_name || activeStep.agent_id)} (${esc(activeStep.stage_name)})</strong>
+              <span class="badge yellow">Esperando respuesta</span>
+            </div>
+            <p style="margin:0 0 10px;font-size:0.88rem;color:#fff">${esc(lr.pending_question)}</p>
+            ${(lr.pending_options || []).length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${lr.pending_options.map(o => `<button type="button" class="secondary" style="padding:5px 10px;font-size:0.78rem" onclick="document.getElementById('orchAnswerInput').value='${esc(o)}'">${esc(o)}</button>`).join('')}</div>` : ''}
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <input type="text" id="orchAnswerInput" placeholder="Escribe tu respuesta o selecciona una opción arriba..." style="flex:1;min-width:240px" />
+              <button onclick="resumeOrchestrator('answer')">Responder y continuar</button>
+            </div>
+          `;
+        }
+      } else if (activeStep && activeStep.status === 'AwaitingGate') {
+        askCard.style.display = 'block';
+        askCard.dataset.qKey = '';
+        askCard.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+            <strong style="color:var(--accent)">⏸ Gate Humano en ${esc(activeStep.stage_name)} (${esc(activeStep.agent_name)})</strong>
+            <span class="badge yellow">Esperando aprobación</span>
+          </div>
+          <p style="margin:0 0 10px;font-size:0.84rem;color:var(--muted)">${esc(activeStep.loop_result?.summary || 'Revisa la Bitácora del Agente antes de aprobar.')}</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <input type="text" id="orchGateComment" placeholder="Observaciones o cambios solicitados..." style="flex:1;min-width:220px" />
+            <button class="changes" onclick="resumeOrchestrator('request_changes')">Solicitar cambios</button>
+            <button class="reject" onclick="resumeOrchestrator('reject')">Rechazar</button>
+            <button class="approve" onclick="resumeOrchestrator('approve')">Aprobar y continuar</button>
+          </div>
+        `;
+      } else {
+        askCard.style.display = 'none';
+        askCard.dataset.qKey = '';
+      }
+    }
+
+    async function runEnvPreflight() {
+      await fetch('/api/envcheck', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}' });
+      await refreshStatus();
+    }
+
+    async function startAutonomousCycle() {
+      const res = await fetch('/api/orchestrate', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ provider: st.active_provider, create_git_branch: true })
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        alert(d.error || 'No se pudo iniciar el ciclo autogestionado');
+        return;
+      }
+      setExecTab('tools');
+      setTimeout(refreshStatus, 250);
+    }
+
+    async function resumeOrchestrator(mode) {
+      const payload = mode === 'answer'
+        ? { answer: (document.getElementById('orchAnswerInput')?.value || '').trim() }
+        : { decision: mode, comment: (document.getElementById('orchGateComment')?.value || '').trim() };
+      await fetch('/api/orchestrate/resume', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload)
+      });
+      setTimeout(refreshStatus, 250);
     }
 
     function humanEventFeed(ev) {
       const p = ev.payload || {};
       switch (ev.type) {
         case 'workflow.started': return `Flujo iniciado (${p.provider || 'IA'})`;
+        case 'env.preflight': return `Preflight de entorno: ${p.summary || 'completado'}`;
+        case 'plan.created': return `Plan dinámico creado (${p.steps || 0} especialistas)`;
+        case 'tool.executed': return `[${p.agent}] ${p.summary || p.tool}`;
+        case 'agent.ask_user': return `Agente ${p.agent} preguntó: ${p.question}`;
+        case 'agent.handoff': return `Traspaso ${p.from} → ${p.to}: ${p.reason}`;
         case 'stage.started': return `Etapa "${hStage(p.stage)}" iniciada`;
         case 'stage.completed': return `Etapa "${hStage(p.stage)}" completada`;
         case 'processor.started': return `Agente ${p.agent || p.processor} trabajando`;

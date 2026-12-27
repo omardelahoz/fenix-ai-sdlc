@@ -18,12 +18,14 @@ import (
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/clarification"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/config"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/contracts"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/envcheck"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/host"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/ir"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/policies"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/runtime"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/security"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/storage"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/tools"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/wizard"
 )
 
@@ -52,6 +54,9 @@ type Server struct {
 	activeProjectID      string
 	lastReport           *runtime.WorkflowRunReport
 	lastCodeGen          *runtime.CodeGenResult
+	lastPreflight        *envcheck.PreflightReport
+	activePlan           *runtime.OrchestratorPlan
+	toolLog              []tools.ToolExecutionRecord
 	pendingClarification *clarification.Session
 	running              bool
 	runStartedAt    time.Time
@@ -158,6 +163,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/clarifications/answer", s.handleClarificationAnswer)
 	mux.HandleFunc("/api/history", s.handleHistory)
 	mux.HandleFunc("/api/config", s.handleConfig)
+	mux.HandleFunc("/api/envcheck", s.handleEnvCheck)
+	mux.HandleFunc("/api/orchestrate", s.handleOrchestrate)
+	mux.HandleFunc("/api/orchestrate/resume", s.handleOrchestrateResume)
 
 	return mux
 }
@@ -307,6 +315,9 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	activeProjID := s.activeProjectID
 	rep := s.lastReport
 	codeGen := s.lastCodeGen
+	preflight := s.lastPreflight
+	orchPlan := s.activePlan
+	toolLogCopy := append([]tools.ToolExecutionRecord(nil), s.toolLog...)
 	pendingClar := s.pendingClarification
 	running := s.running
 	runStartedAt := s.runStartedAt
@@ -426,6 +437,9 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		},
 		"last_report":           rep,
 		"last_codegen":          codeGen,
+		"preflight":             preflight,
+		"orchestrator_plan":     orchPlan,
+		"tool_log":              toolLogCopy,
 		"pending_clarification": pendingClar,
 		"feed":                  feedCopy,
 		"artifacts":    s.listArtifacts(),

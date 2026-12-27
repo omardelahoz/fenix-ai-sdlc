@@ -1,0 +1,373 @@
+package ui
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/envcheck"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/runtime"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/tools"
+)
+
+// handleEnvCheck runs host Environment Preflight for the active project and returns detected/missing tools.
+func (s *Server) handleEnvCheck(w http.ResponseWriter, r *http.Request) {
+	var stacks []string
+	if r.Method == http.MethodPost {
+		var body struct {
+			RequiredStacks []string `json:"required_stacks"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		stacks = body.RequiredStacks
+	} else if q := strings.TrimSpace(r.URL.Query().Get("stacks")); q != "" {
+		for _, p := range strings.Split(q, ",") {
+			if t := strings.TrimSpace(p); t != "" {
+				stacks = append(stacks, t)
+			}
+		}
+	}
+
+	s.mu.RLock()
+	wsDir := s.workspaceDir
+	s.mu.RUnlock()
+
+	if len(stacks) == 0 {
+		if rawSpec, err := os.ReadFile(filepath.Join(wsDir, "PROJECT_SPEC.md")); err == nil && len(rawSpec) > 0 {
+			stacks = append(stacks, string(rawSpec))
+		}
+		if s.db != nil {
+			if p, err := s.db.FindProjectByPath(wsDir); err == nil && p != nil && p.Description != "" {
+				stacks = append(stacks, p.Description)
+			}
+		}
+	}
+
+	rep := envcheck.RunPreflight(r.Context(), stacks)
+	s.mu.Lock()
+	s.lastPreflight = rep
+	s.mu.Unlock()
+
+	s.broadcast("env.preflight", map[string]any{
+		"has_blockers": rep.HasBlockers,
+		"missing":      len(rep.Missing),
+		"summary":      rep.Summary,
+	})
+	writeJSON(w, http.StatusOK, rep)
+}
+
+// handleOrchestrate synthesizes and starts a self-managing DynamicOrchestrator run (ADR-0023).
+func (s *Server) handleOrchestrate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var body struct {
+		Title           string   `json:"title"`
+		Description     string   `json:"description"`
+		RequestType     string   `json:"request_type"`
+		RequestedStacks []string `json:"requested_stacks"`
+		Provider        string   `json:"provider"`
+		CreateGitBranch bool     `json:"create_git_branch"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+
+	s.mu.Lock()
+	if s.running {
+		s.mu.Unlock()
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "an execution is already running"})
+		return
+	}
+	wsDir := s.workspaceDir
+	agentsDir := s.agentsDir
+	activeProjID := s.activeProjectID
+	provName := body.Provider
+	if provName == "" {
+		provName = s.defaultProvider
+	}
+	s.mu.Unlock()
+
+	projName := filepath.Base(wsDir)
+	projDesc := body.Description
+	if s.db != nil {
+		if p, err := s.db.FindProjectByPath(wsDir); err == nil && p != nil {
+			if p.Name != "" {
+				projName = p.Name
+			}
+			if projDesc == "" {
+				projDesc = p.Description
+			}
+		}
+	}
+	if projDesc == "" {
+		if rawSpec, err := os.ReadFile(filepath.Join(wsDir, "PROJECT_SPEC.md")); err == nil {
+			projDesc = string(rawSpec)
+		}
+	}
+	if strings.TrimSpace(body.Title) == "" {
+		body.Title = projName
+	}
+
+	prov, err := s.resolveProv(provName, "")
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
+	orch := &runtime.DynamicOrchestrator{
+		SystemAgentsDir: agentsDir,
+		Provider:        prov,
+		Policy:          s.loadProjectPermissions(activeProjID),
+		MaxStepsPerRun:  12,
+		OnToolStep: func(stageName string, rec tools.ToolExecutionRecord) {
+			s.mu.Lock()
+			s.toolLog = append(s.toolLog, rec)
+			if len(s.toolLog) > 200 {
+				s.toolLog = s.toolLog[len(s.toolLog)-200:]
+			}
+			s.mu.Unlock()
+			s.broadcast("tool.executed", map[string]any{
+				"stage":          stageName,
+				"agent":          rec.AgentID,
+				"tool":           rec.Tool,
+				"summary":        rec.Summary,
+				"guard_decision": rec.GuardDecision,
+				"success":        rec.Success,
+				"exit_code":      rec.ExitCode,
+			})
+		},
+	}
+
+	plan, err := orch.SynthesizePlan(r.Context(), runtime.OrchestrateRequest{
+		ProjectName:     projName,
+		ProjectRoot:     wsDir,
+		RequestType:     body.RequestType,
+		Title:           body.Title,
+		Description:     projDesc,
+		RequestedStacks: body.RequestedStacks,
+		CreateGitBranch: body.CreateGitBranch,
+	})
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+
+	s.mu.Lock()
+	s.activePlan = plan
+	s.lastPreflight = plan.Preflight
+	s.toolLog = nil
+	s.running = true
+	s.runStartedAt = time.Now().UTC()
+	s.syncPlanToReportLocked(plan)
+	s.mu.Unlock()
+
+	s.broadcast("plan.created", map[string]any{
+		"project":    plan.ProjectName,
+		"brownfield": plan.IsBrownfield,
+		"steps":      len(plan.Steps),
+	})
+
+	go s.runOrchestratorLoop(orch, plan, 0, "")
+
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"status": "started",
+		"plan":   plan,
+	})
+}
+
+// handleOrchestrateResume resumes a paused DynamicOrchestrator step after ask_user or HumanGate.
+func (s *Server) handleOrchestrateResume(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		Answer   string `json:"answer"`
+		Decision string `json:"decision"` // approve, request_changes, reject
+		Comment  string `json:"comment"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+
+	s.mu.Lock()
+	plan := s.activePlan
+	if plan == nil {
+		s.mu.Unlock()
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "no active orchestrator plan"})
+		return
+	}
+	if s.running {
+		s.mu.Unlock()
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "orchestrator is already running"})
+		return
+	}
+	agentsDir := s.agentsDir
+	activeProjID := s.activeProjectID
+	provName := s.defaultProvider
+	idx := plan.ActiveStepIdx
+	if idx < 0 || idx >= len(plan.Steps) {
+		s.mu.Unlock()
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "no resumable step"})
+		return
+	}
+
+	// Handle HumanGate decision if paused at AwaitingGate
+	if plan.Steps[idx].Status == "AwaitingGate" {
+		switch strings.ToLower(body.Decision) {
+		case "reject":
+			plan.Steps[idx].Status = "Failed"
+			plan.Status = "Rejected"
+			s.syncPlanToReportLocked(plan)
+			s.mu.Unlock()
+			writeJSON(w, http.StatusOK, map[string]any{"status": "rejected"})
+			return
+		case "request_changes":
+			plan.Steps[idx].Goal += "\n\n[User requested changes]: " + body.Comment
+			plan.Steps[idx].Status = "Pending"
+			plan.Steps[idx].LoopResult = nil
+		default:
+			plan.Steps[idx].Status = "Completed"
+			idx++
+		}
+	}
+
+	prov, err := s.resolveProv(provName, "")
+	if err != nil {
+		s.mu.Unlock()
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	s.running = true
+	s.mu.Unlock()
+
+	orch := &runtime.DynamicOrchestrator{
+		SystemAgentsDir: agentsDir,
+		Provider:        prov,
+		Policy:          s.loadProjectPermissions(activeProjID),
+		MaxStepsPerRun:  12,
+		OnToolStep: func(stageName string, rec tools.ToolExecutionRecord) {
+			s.mu.Lock()
+			s.toolLog = append(s.toolLog, rec)
+			if len(s.toolLog) > 200 {
+				s.toolLog = s.toolLog[len(s.toolLog)-200:]
+			}
+			s.mu.Unlock()
+			s.broadcast("tool.executed", map[string]any{
+				"stage":          stageName,
+				"agent":          rec.AgentID,
+				"tool":           rec.Tool,
+				"summary":        rec.Summary,
+				"guard_decision": rec.GuardDecision,
+				"success":        rec.Success,
+				"exit_code":      rec.ExitCode,
+			})
+		},
+	}
+
+	go s.runOrchestratorLoop(orch, plan, idx, body.Answer)
+	writeJSON(w, http.StatusAccepted, map[string]any{"status": "resumed", "step_idx": idx})
+}
+
+func (s *Server) runOrchestratorLoop(orch *runtime.DynamicOrchestrator, plan *runtime.OrchestratorPlan, startIdx int, initialAnswer string) {
+	defer func() {
+		s.mu.Lock()
+		s.running = false
+		s.syncPlanToReportLocked(plan)
+		s.mu.Unlock()
+		s.broadcast("status.refresh", map[string]any{"status": plan.Status})
+	}()
+
+	ctx := context.Background()
+	answer := initialAnswer
+	for i := startIdx; i < len(plan.Steps); {
+		step := &plan.Steps[i]
+		s.broadcast("stage.started", map[string]any{"stage": step.StageName})
+		s.broadcast("processor.started", map[string]any{"stage": step.StageName, "processor": step.StageName + "Agent", "agent": step.AgentID})
+
+		res, err := orch.ExecuteStep(ctx, plan, i, answer)
+		answer = ""
+
+		s.mu.Lock()
+		s.syncPlanToReportLocked(plan)
+		s.mu.Unlock()
+
+		if err != nil {
+			plan.Status = "Failed"
+			s.broadcast("stage.failed", map[string]any{"stage": step.StageName, "error": err.Error()})
+			return
+		}
+
+		switch res.Status {
+		case runtime.AgentStatusAwaitingUser:
+			s.broadcast("agent.ask_user", map[string]any{
+				"stage":    step.StageName,
+				"agent":    step.AgentID,
+				"question": res.PendingQuestion,
+				"options":  res.PendingOptions,
+			})
+			return
+		case runtime.AgentStatusAwaitingApproval:
+			s.broadcast("gate.suspended", map[string]any{"stage": step.StageName, "gate": "ExecutionGuardApproval"})
+			return
+		case runtime.AgentStatusHandedOff:
+			s.broadcast("agent.handoff", map[string]any{
+				"from":   step.AgentID,
+				"to":     res.HandoffTarget,
+				"reason": res.HandoffReason,
+			})
+			if plan.ActiveStepIdx != i {
+				i = plan.ActiveStepIdx
+				continue
+			}
+			i++
+		case runtime.AgentStatusCompleted:
+			if step.Status == "AwaitingGate" {
+				s.broadcast("gate.suspended", map[string]any{"stage": step.StageName, "gate": "HumanApproval"})
+				return
+			}
+			s.broadcast("stage.completed", map[string]any{"stage": step.StageName})
+			i++
+		default:
+			plan.Status = "Failed"
+			s.broadcast("stage.failed", map[string]any{"stage": step.StageName, "error": res.Error})
+			return
+		}
+	}
+
+	plan.Status = "Completed"
+	s.broadcast("workflow.completed", map[string]any{"project": plan.ProjectName})
+}
+
+func (s *Server) syncPlanToReportLocked(plan *runtime.OrchestratorPlan) {
+	if plan == nil {
+		return
+	}
+	rep := &runtime.WorkflowRunReport{
+		WorkflowName: plan.ProjectName + " (Autogestionado)",
+		Status:       plan.Status,
+		Stages:       make([]runtime.StageExecutionRecord, 0, len(plan.Steps)),
+	}
+	for _, st := range plan.Steps {
+		status := st.Status
+		if status == "AwaitingGate" || status == "AwaitingUser" || status == "AwaitingApproval" {
+			status = "Suspended"
+		}
+		proc := runtime.ProcessorExecutionRecord{
+			ProcessorName: st.StageName + "Agent",
+			AgentID:       st.AgentID,
+			Status:        status,
+		}
+		if st.LoopResult != nil {
+			proc.Validations = st.LoopResult.Validations
+		}
+		rep.Stages = append(rep.Stages, runtime.StageExecutionRecord{
+			StageName:  st.StageName,
+			Status:     status,
+			Processors: []runtime.ProcessorExecutionRecord{proc},
+		})
+	}
+	s.lastReport = rep
+}
