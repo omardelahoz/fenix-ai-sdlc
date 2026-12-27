@@ -98,8 +98,17 @@ func NewServer(workspaceDir, agentsDir, artifactsDir string, resolver ProviderRe
 	}
 
 	if s.db != nil {
-		if p, err := s.db.UpsertProject(filepath.Base(workspaceDir), workspaceDir, "Workspace inicial"); err == nil && p != nil {
-			s.activeProjectID = p.ID
+		if savedID, ok := s.db.GetSetting("active_project_id"); ok && savedID != "" {
+			if p, err := s.db.GetProject(savedID); err == nil && p != nil {
+				s.activeProjectID = p.ID
+				s.workspaceDir = p.RootPath
+				s.artifactsDir = filepath.Join(p.RootPath, "_fenix", "artifacts")
+			}
+		}
+		if s.activeProjectID == "" {
+			if p, err := s.db.UpsertProject(filepath.Base(workspaceDir), workspaceDir, "Workspace inicial"); err == nil && p != nil {
+				s.activeProjectID = p.ID
+			}
 		}
 		if defProv, ok := s.db.GetSetting("default_provider"); ok {
 			s.defaultProvider = defProv
@@ -494,10 +503,28 @@ func (s *Server) handleEmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ch, err := host.NewCompilerHost(s.workspaceDir)
+	ch, err := s.ensureCompilerHost(s.workspaceDir)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
+	}
+
+	// Auto-fallback to the workspace's first registered WDL event if req.Event is not declared.
+	if avail := ch.Workspace.EventNames(); len(avail) > 0 {
+		matched := false
+		for _, ev := range avail {
+			if strings.EqualFold(ev, req.Event) {
+				req.Event = ev
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			req.Event = avail[0]
+		}
+	}
+	if req.FDLPath == "" && len(ch.Workspace.FDLFiles) > 0 {
+		req.FDLPath = ch.Workspace.FDLFiles[0]
 	}
 
 	gateHandler := runtime.SuspendOnGateHandler
@@ -694,7 +721,8 @@ func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
-		if body.Create {
+		// Auto-scaffold product.fdl + workflow.wdl if the folder is new or has no Fénix specs yet.
+		if body.Create || !hasFenixSpecs(absPath) {
 			if err := os.MkdirAll(absPath, 0o755); err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
@@ -707,15 +735,14 @@ func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {
 			if desc == "" {
 				desc = projName + " product"
 			}
-			stack := strings.TrimSpace(body.Stack)
-			if stack == "" {
-				stack = "Go"
-			}
-			_, _ = wizard.CreateProject(r.Context(), wizard.NewProjectOptions{
+			if _, wErr := wizard.CreateProject(r.Context(), wizard.NewProjectOptions{
 				Name: projName,
 				Dir:  absPath,
 				Idea: desc,
-			})
+			}); wErr != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("failed to initialize project specs: %v", wErr)})
+				return
+			}
 		}
 
 		proj, err := s.db.UpsertProject(body.Name, absPath, body.Description)
@@ -783,6 +810,10 @@ func (s *Server) switchActiveProject(proj *storage.Project) {
 	s.lastCodeGen = nil
 	s.pendingClarification = nil
 	s.mu.Unlock()
+
+	if s.db != nil {
+		_ = s.db.SetSetting("active_project_id", proj.ID)
+	}
 
 	s.loadExistingReport()
 	if pend, err := clarification.LoadPending(filepath.Dir(s.artifactsDir)); err == nil {
@@ -1256,6 +1287,10 @@ func (s *Server) handleRequests(w http.ResponseWriter, r *http.Request) {
 		activeProjID := s.activeProjectID
 		s.mu.RUnlock()
 
+		if _, err := s.ensureCompilerHost(wsDir); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
 		ws, err := host.LoadWorkspace(wsDir)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -1740,6 +1775,42 @@ func (s *Server) listArtifacts() []string {
 		}
 	}
 	return names
+}
+
+func hasFenixSpecs(dir string) bool {
+	if _, err := os.Stat(filepath.Join(dir, "product.fdl")); err == nil {
+		return true
+	}
+	ws, err := host.LoadWorkspace(dir)
+	return err == nil && ws != nil && (len(ws.FDLFiles) > 0 || len(ws.WDLFiles) > 0)
+}
+
+func (s *Server) ensureCompilerHost(wsDir string) (*host.CompilerHost, error) {
+	ch, err := host.NewCompilerHost(wsDir)
+	if err == nil {
+		return ch, nil
+	}
+	// Auto-initialize minimal product.fdl + workflow.wdl if the registered folder has none yet.
+	name := filepath.Base(wsDir)
+	desc := name + " software project"
+	if s.db != nil {
+		if p, pErr := s.db.FindProjectByPath(wsDir); pErr == nil && p != nil {
+			if p.Name != "" {
+				name = p.Name
+			}
+			if p.Description != "" {
+				desc = p.Description
+			}
+		}
+	}
+	if _, wErr := wizard.CreateProject(context.Background(), wizard.NewProjectOptions{
+		Name: name,
+		Dir:  wsDir,
+		Idea: desc,
+	}); wErr != nil {
+		return nil, fmt.Errorf("workspace %s has no Fénix specs and auto-init failed: %w", wsDir, wErr)
+	}
+	return host.NewCompilerHost(wsDir)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
