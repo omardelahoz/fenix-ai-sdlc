@@ -463,6 +463,9 @@
               <div class="field"><label>Skills (separadas por coma)</label><input type="text" id="agSkills" placeholder="Ej. BuildFlutterUI, WriteWidgetTests, IntegrateREST" /></div>
               <div class="field"><label>Restricciones (separadas por coma)</label><input type="text" id="agConstraints" placeholder="Ej. No exponer secretos, No omitir pruebas" /></div>
             </div>
+            <div style="font-size:0.8rem;color:var(--muted);margin:0 0 12px;padding:9px 12px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.25);border-radius:8px">
+              💡 Al crear el agente se generarán sus 6 archivos estándar (<code>agent.md</code>, <code>behavior.md</code>, <code>skills.md</code>, <code>checklist.md</code>, <code>validators.md</code> y <code>examples.md</code>). Luego podrás abrir <strong>👁 Ver / Editar</strong> en cualquier agente para afinar cada archivo a detalle.
+            </div>
             <div style="display:flex;gap:8px">
               <button onclick="createCustomAgent()">Guardar agente</button>
               <button class="secondary" onclick="document.getElementById('newAgentCard').style.display='none'">Cancelar</button>
@@ -475,10 +478,14 @@
                 <strong id="agDetailTitle" style="font-size:1rem">Configuración del Agente</strong>
                 <span id="agDetailMeta" class="badge" style="margin-left:8px"></span>
               </div>
-              <button class="secondary" style="padding:5px 10px;font-size:0.78rem" onclick="document.getElementById('agentDetailCard').style.display='none'">Cerrar ✕</button>
+              <div style="display:flex;gap:8px;align-items:center">
+                <span id="agSaveMsg" style="font-size:0.78rem;color:var(--green)"></span>
+                <button style="padding:6px 12px;font-size:0.78rem" onclick="saveAgentFile()">💾 Guardar archivo</button>
+                <button class="secondary" style="padding:5px 10px;font-size:0.78rem" onclick="document.getElementById('agentDetailCard').style.display='none'">Cerrar ✕</button>
+              </div>
             </div>
             <div id="agDetailTabs" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"></div>
-            <pre id="agDetailContent" class="raw-view" style="display:block"></pre>
+            <textarea id="agDetailContent" style="min-height:360px;font-family:ui-monospace,Consolas,monospace;font-size:0.8rem;line-height:1.5;white-space:pre;overflow-x:auto"></textarea>
           </div>
 
           <div id="adminAgentsGrid" class="two-col"></div>
@@ -1072,7 +1079,7 @@
           </div>
           <div style="font-size:0.82rem;color:var(--muted);margin-bottom:12px">${esc(a.Mission || a.Description)}</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="secondary" style="padding:6px 10px;font-size:0.78rem" onclick="inspectAgent('${esc(a.ID)}')">👁 Ver configuración</button>
+            <button class="secondary" style="padding:6px 10px;font-size:0.78rem" onclick="inspectAgent('${esc(a.ID)}')">👁 Ver / Editar</button>
             <button class="secondary" style="padding:6px 10px;font-size:0.78rem" onclick="toggleAgent('${esc(a.ID)}', ${!a.Disabled})">${a.Disabled ? '▶ Activar' : '⏸ Inactivar'}</button>
             ${a.SourceLayer === 'project' ? `<button class="reject" style="padding:6px 10px;font-size:0.78rem" onclick="deleteCustomAgent('${esc(a.ID)}')">🗑 Eliminar</button>` : ''}
           </div>
@@ -1235,16 +1242,19 @@
     }
 
     let currentAgentFiles = {};
+    let currentAgentId = '';
+    let currentAgentFile = '';
     async function inspectAgent(id) {
       const res = await fetch('/api/agents/detail?id=' + encodeURIComponent(id));
       const data = await res.json();
       if (!res.ok) { alert(data.error || 'No se pudo cargar el agente'); return; }
+      currentAgentId = id;
       currentAgentFiles = data.files || {};
       const a = data.agent || {};
       document.getElementById('agDetailTitle').textContent = `${a.Name || id} (${a.ID || id})`;
       document.getElementById('agDetailMeta').textContent = `${a.Role || ''} · v${a.Version || ''} · ${a.SourceLayer || 'system'}`;
       const names = Object.keys(currentAgentFiles);
-      document.getElementById('agDetailTabs').innerHTML = names.map((f, idx) =>
+      document.getElementById('agDetailTabs').innerHTML = names.map(f =>
         `<button class="secondary" style="padding:5px 10px;font-size:0.76rem" onclick="showAgentFile('${esc(f)}')">${esc(f)}</button>`
       ).join('');
       document.getElementById('agentDetailCard').style.display = 'block';
@@ -1253,7 +1263,25 @@
     }
 
     function showAgentFile(fname) {
-      document.getElementById('agDetailContent').textContent = currentAgentFiles[fname] || '';
+      currentAgentFile = fname;
+      document.getElementById('agDetailContent').value = currentAgentFiles[fname] || '';
+      document.getElementById('agSaveMsg').textContent = '';
+    }
+
+    async function saveAgentFile() {
+      if (!currentAgentId || !currentAgentFile) return;
+      const content = document.getElementById('agDetailContent').value;
+      const res = await fetch('/api/agents/file', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ id: currentAgentId, file: currentAgentFile, content })
+      });
+      const data = await res.json();
+      if (!res.ok) { alert(data.error || 'Error al guardar archivo'); return; }
+      currentAgentFiles[currentAgentFile] = content;
+      document.getElementById('agSaveMsg').textContent = `✓ ${currentAgentFile} guardado`;
+      setTimeout(() => { document.getElementById('agSaveMsg').textContent = ''; }, 2500);
+      refreshStatus();
     }
 
     async function toggleAgent(id, disabled) {
