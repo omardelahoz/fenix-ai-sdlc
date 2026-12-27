@@ -314,6 +314,16 @@ func (s *Server) handleOrchestrateResume(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	// Handle ExecutionGuard action approval if paused at AwaitingApproval
+	if plan.Steps[idx].Status == "AwaitingApproval" {
+		if strings.EqualFold(body.Decision, "reject") {
+			body.Answer = "Human DENIED the requested action/command. " + strings.TrimSpace(body.Comment) + " Continue without running that command or propose an alternative."
+		} else {
+			body.Answer = "Human APPROVED the requested action/command. " + strings.TrimSpace(body.Comment) + " Proceed and continue your task."
+		}
+		plan.Steps[idx].Status = "Running"
+	}
+
 	// Handle HumanGate decision if paused at AwaitingGate
 	if plan.Steps[idx].Status == "AwaitingGate" {
 		switch strings.ToLower(body.Decision) {
@@ -457,6 +467,18 @@ func (s *Server) syncPlanToReportLocked(plan *runtime.OrchestratorPlan) {
 		status := st.Status
 		if status == "AwaitingGate" || status == "AwaitingUser" || status == "AwaitingApproval" {
 			status = "Suspended"
+		}
+		if st.Status == "AwaitingGate" || st.Status == "AwaitingApproval" {
+			gateName := "HumanApproval"
+			if st.Status == "AwaitingApproval" {
+				gateName = "ExecutionGuardApproval"
+			}
+			rep.Status = "Suspended"
+			rep.PendingGate = &runtime.PendingGateInfo{
+				StageName: st.StageName,
+				GateName:  gateName,
+				Approvers: []string{"TechLead"},
+			}
 		}
 		proc := runtime.ProcessorExecutionRecord{
 			ProcessorName: st.StageName + "Agent",
