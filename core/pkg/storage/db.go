@@ -122,7 +122,8 @@ CREATE TABLE IF NOT EXISTS executions (
   policy_manifest_sha TEXT DEFAULT '',
   started_at          TEXT NOT NULL,
   completed_at        TEXT NOT NULL,
-  duration            TEXT DEFAULT ''
+  duration            TEXT DEFAULT '',
+  error_message       TEXT DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS approvals (

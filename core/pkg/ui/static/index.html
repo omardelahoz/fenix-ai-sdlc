@@ -434,24 +434,31 @@
             </div>
           </div>
 
-          <div class="card">
-            <div id="deliverablesGroupedList"></div>
-            <details class="tech-only" style="margin-top:14px;font-size:0.82rem;color:var(--muted)">
-              <summary style="cursor:pointer;color:var(--blue);font-weight:600">Ver artefactos técnicos y archivos originales (_fenix/artifacts)</summary>
-              <div id="rawArtifactsButtons" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px"></div>
-            </details>
-          </div>
-
-          <div id="delivViewerCard" class="card" style="display:none">
-            <div class="viewer-bar">
-              <strong id="viewerFileTitle">Documento</strong>
-              <div class="mode-toggle">
-                <button id="btnModePreview" class="active" onclick="setMdMode('preview')">Preview</button>
-                <button id="btnModeRaw" onclick="setMdMode('raw')">Raw</button>
-              </div>
+          <div style="display:grid;grid-template-columns:minmax(270px,340px) minmax(0,1fr);gap:16px;align-items:start">
+            <div class="card" style="margin-bottom:0">
+              <div style="font-size:0.74rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);font-weight:700;margin-bottom:10px">Categorías del ciclo de vida</div>
+              <div id="deliverablesGroupedList"></div>
+              <details class="tech-only" style="margin-top:14px;font-size:0.78rem;color:var(--muted)">
+                <summary style="cursor:pointer;color:var(--blue);font-weight:600">Artefactos técnicos (JSON / sistema)</summary>
+                <div id="rawArtifactsButtons" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px"></div>
+              </details>
             </div>
-            <div id="mdPreviewBox" class="md-preview"></div>
-            <pre id="mdRawBox" class="raw-view"></pre>
+
+            <div id="delivViewerCard" class="card" style="margin-bottom:0;min-height:420px">
+              <div class="viewer-bar" style="margin-bottom:10px">
+                <div>
+                  <strong id="viewerGroupTitle" style="font-size:1rem;color:#fff">Selecciona una categoría</strong>
+                  <div id="viewerFileTitle" style="font-size:0.78rem;color:var(--muted);margin-top:2px">Haz clic en una etapa a la izquierda para ver sus documentos.</div>
+                </div>
+                <div class="mode-toggle">
+                  <button id="btnModePreview" class="active" onclick="setMdMode('preview')">Preview</button>
+                  <button id="btnModeRaw" onclick="setMdMode('raw')">Raw</button>
+                </div>
+              </div>
+              <div id="delivCategoryFiles" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"></div>
+              <div id="mdPreviewBox" class="md-preview" style="max-height:68vh;overflow:auto"><div style="color:var(--muted);font-size:0.86rem">Selecciona una categoría disponible a la izquierda para visualizar su documentación.</div></div>
+              <pre id="mdRawBox" class="raw-view" style="display:none;max-height:68vh;overflow:auto"></pre>
+            </div>
           </div>
         </section>
 
@@ -605,6 +612,17 @@
 
   <button class="help-fab" onclick="openTour(0)">? Ayuda</button>
 
+  <!-- History Detail / Error Modal -->
+  <div id="historyModal" style="display:none;position:fixed;inset:0;background:rgba(5,8,17,0.78);z-index:70;align-items:center;justify-content:center;padding:20px" onclick="if(event.target===this) this.style.display='none'">
+    <div class="card" style="max-width:600px;width:100%;margin:0;border-color:var(--accent)">
+      <div class="viewer-bar">
+        <strong id="histModalTitle" style="font-size:1rem">Detalle de Ejecución</strong>
+        <button class="secondary" style="padding:4px 10px;font-size:0.78rem" onclick="document.getElementById('historyModal').style.display='none'">Cerrar ✕</button>
+      </div>
+      <div id="histModalBody" style="font-size:0.86rem;line-height:1.6"></div>
+    </div>
+  </div>
+
   <div id="tourBackdrop" class="tour-backdrop" onclick="closeTour()"></div>
   <div id="tourSpotlight" class="tour-spotlight"></div>
   <div id="tourPopover" class="tour-popover" role="dialog" aria-modal="true">
@@ -706,8 +724,7 @@
 
       // Topbar & Sidebar badges
       document.getElementById('providerTopBadge').textContent = `IA: ${st.active_provider || 'dry-run'}`;
-      const sha = st.policy_manifest_sha ? ` · SHA ${st.policy_manifest_sha.slice(0, 8)}` : '';
-      document.getElementById('policyTopBadge').textContent = `🛡 ${(st.policies || []).length} políticas${sha}`;
+      document.getElementById('policyTopBadge').textContent = `🛡 ${(st.policies || []).length} políticas`;
 
       const appPill = document.getElementById('navApprovalPill');
       appPill.style.display = kpis.pending_approvals > 0 ? 'inline-block' : 'none';
@@ -859,7 +876,10 @@
       setProjDescMode('edit');
       document.getElementById('addProjectCard').style.display = 'none';
       document.getElementById('reqProjectSelect').innerHTML = '';
-      refreshStatus();
+      await refreshStatus();
+      if (data && data.clarification) {
+        navigate('executions');
+      }
     }
 
     async function selectProject(id) {
@@ -955,20 +975,39 @@
       renderAgentFlowGraph(rep);
       renderExecTabBody();
 
-      // History table
+      // History table (clickable rows open detail/error popup)
       const hist = st.history || [];
       document.getElementById('execHistoryTable').innerHTML = hist.length
         ? `<div class="ev-table-wrap"><table class="ev-table">
-            <thead><tr><th>ID</th><th>Proyecto / Solicitud</th><th>Motor</th><th>Etapas</th><th>Estado</th><th>Duración</th></tr></thead>
-            <tbody>${hist.map(h => `<tr>
+            <thead><tr><th>ID</th><th>Proyecto / Solicitud</th><th>Motor</th><th>Etapas</th><th>Estado</th><th>Duración</th><th></th></tr></thead>
+            <tbody>${hist.map((h, idx) => `<tr style="cursor:pointer" onclick="openHistoryDetail(${idx})">
               <td><code>${esc(h.request_id || h.run_id)}</code></td>
               <td><strong>${esc(h.project_name)}</strong>${h.request_title ? ' — ' + esc(h.request_title) : ''}</td>
               <td>${esc(h.provider)}</td>
               <td>${h.stages_completed}/${h.stages_total}</td>
               <td><span class="badge ${h.status === 'Completed' ? 'green' : h.status === 'Suspended' ? 'yellow' : 'red'}">${esc(h.status)}</span></td>
               <td>${esc(h.duration)}</td>
+              <td><span style="color:var(--blue);font-size:0.76rem">Ver →</span></td>
             </tr>`).join('')}</tbody></table></div>`
         : '<div style="color:var(--muted);font-size:0.84rem">Sin ejecuciones registradas aún.</div>';
+    }
+
+    function openHistoryDetail(idx) {
+      const h = (st.history || [])[idx];
+      if (!h) return;
+      document.getElementById('histModalTitle').textContent = `${h.request_id || h.run_id} — ${h.project_name}`;
+      const errBlock = h.error_message
+        ? `<div style="margin-top:12px;padding:12px;border-radius:8px;background:rgba(239,68,68,0.14);border:1px solid rgba(239,68,68,0.45);color:#fca5a5;font-family:ui-monospace,Consolas,monospace;font-size:0.78rem;white-space:pre-wrap">${esc(h.error_message)}</div>`
+        : (h.status === 'Failed' ? '<div style="margin-top:12px;color:var(--muted);font-size:0.8rem">Ejecución anterior al registro detallado de errores.</div>' : '');
+      document.getElementById('histModalBody').innerHTML = `
+        <div><strong>Estado:</strong> <span class="badge ${h.status === 'Completed' ? 'green' : h.status === 'Suspended' ? 'yellow' : 'red'}">${esc(h.status)}</span></div>
+        <div><strong>Motor IA:</strong> ${esc(h.provider)} · <strong>Duración:</strong> ${esc(h.duration)}</div>
+        <div><strong>Etapas completadas:</strong> ${h.stages_completed} de ${h.stages_total}</div>
+        ${h.generated_dir ? `<div><strong>Código generado:</strong> <code>${esc(h.generated_dir)}</code> (${h.generated_count || 0} archivos)</div>` : ''}
+        ${h.policy_manifest_sha ? `<div><strong>Políticas SHA-256:</strong> <code>${esc(h.policy_manifest_sha.slice(0, 16))}...</code></div>` : ''}
+        ${errBlock}
+      `;
+      document.getElementById('historyModal').style.display = 'flex';
     }
 
     function renderExecTabBody() {
@@ -1182,6 +1221,62 @@
       }
     }
 
+    let currentApprovalKey = '';
+    let currentApprovalFile = '';
+    let currentApprovalContent = '';
+    let currentApprovalMode = 'preview';
+
+    async function loadApprovalPreview(filename) {
+      if (!filename) return;
+      currentApprovalFile = filename;
+      const titleEl = document.getElementById('apPreviewTitle');
+      const prevEl = document.getElementById('apPreviewMd');
+      const rawEl = document.getElementById('apPreviewRaw');
+      const wrapEl = document.getElementById('apPreviewWrap');
+      if (wrapEl) wrapEl.style.display = 'block';
+      if (titleEl) titleEl.textContent = filename;
+      if (prevEl) prevEl.innerHTML = '<div style="color:var(--muted);font-size:0.84rem">Cargando propuesta...</div>';
+      try {
+        const res = await fetch('/api/artifact?name=' + encodeURIComponent(filename));
+        const data = await res.json();
+        currentApprovalContent = data.content || data.error || 'Sin contenido disponible.';
+      } catch (e) {
+        currentApprovalContent = 'No se pudo cargar el entregable: ' + e.message;
+      }
+      renderApprovalPreviewMode();
+    }
+
+    function setApprovalPreviewMode(mode) {
+      currentApprovalMode = mode;
+      const bPrev = document.getElementById('btnApPrev');
+      const bRaw = document.getElementById('btnApRaw');
+      if (bPrev) bPrev.classList.toggle('active', mode === 'preview');
+      if (bRaw) bRaw.classList.toggle('active', mode === 'raw');
+      renderApprovalPreviewMode();
+    }
+
+    function renderApprovalPreviewMode() {
+      const prevEl = document.getElementById('apPreviewMd');
+      const rawEl = document.getElementById('apPreviewRaw');
+      if (!prevEl || !rawEl) return;
+      const isMd = (currentApprovalFile || '').toLowerCase().endsWith('.md');
+      if (isMd && currentApprovalMode === 'preview') {
+        prevEl.innerHTML = renderMarkdown(currentApprovalContent);
+        prevEl.style.display = 'block';
+        rawEl.style.display = 'none';
+      } else {
+        rawEl.textContent = currentApprovalContent;
+        rawEl.style.display = 'block';
+        prevEl.style.display = 'none';
+      }
+    }
+
+    function toggleApprovalPreview() {
+      const wrapEl = document.getElementById('apPreviewWrap');
+      if (!wrapEl) return;
+      wrapEl.style.display = wrapEl.style.display === 'none' ? 'block' : 'none';
+    }
+
     function renderApprovals(rep) {
       const container = document.getElementById('pendingApprovalsContainer');
       const isPending = rep && rep.status === 'Suspended' && rep.pending_gate;
@@ -1190,27 +1285,75 @@
       if (isPending) {
         const g = rep.pending_gate;
         const stage = (rep.stages || []).find(s => s.stage_name === g.stage_name);
-        const deliv = (stage?.processors || []).find(p => p.deliverable_file)?.deliverable_file || '';
+        const delivs = [];
+        (stage?.processors || []).forEach(p => {
+          if (p.deliverable_file) {
+            const base = p.deliverable_file.split(/[\\/]/).pop();
+            if (base && !delivs.includes(base)) delivs.push(base);
+          }
+        });
+        if (!delivs.length) {
+          const arts = st.artifacts || [];
+          const stageKey = (g.stage_name || '').toLowerCase();
+          const matched = arts.find(a => a.toLowerCase().includes(stageKey));
+          if (matched) delivs.push(matched);
+        }
+        const primaryDeliv = delivs[0] || '';
         const evs = (stage?.processors || []).flatMap(p => p.validations || []);
         const passCnt = evs.filter(e => e.status === 'PASS').length;
         const approverDef = (g.approvers && g.approvers[0]) || 'TechLead';
+        const approvalKey = `${g.stage_name}|${g.gate_name}|${delivs.join(',')}`;
 
-        container.innerHTML = `<div class="approval-card">
-          <h3>Aprobación de ${esc(hStage(g.stage_name))}</h3>
-          <div class="approval-meta">${esc(st.active_request ? `${st.active_request.project_name} / ${st.active_request.id}` : (rep.workflow_name || 'Pipeline'))} · Gate: ${esc(g.gate_name)} · Evidencias reales: ${passCnt}/${evs.length} PASS</div>
-          <p style="font-size:0.86rem;color:var(--text);margin:0 0 12px">La etapa <strong>${esc(hStage(g.stage_name))}</strong> ha finalizado su propuesta. Revisa el entregable y decide si continuar, solicitar cambios o detener el flujo.</p>
-          <div style="display:grid;grid-template-columns:200px 1fr;gap:10px;margin-bottom:12px">
-            <input type="text" id="apActor" value="${esc(approverDef)}" placeholder="Tu rol" />
-            <input type="text" id="apComment" placeholder="Observaciones, cambios solicitados o motivo de rechazo..." />
-          </div>
-          <div style="display:flex;gap:10px;flex-wrap:wrap">
-            ${deliv ? `<button class="secondary" onclick="openDeliverableFile('${esc(deliv)}')">Revisar propuesta</button>` : ''}
-            <button class="changes" onclick="submitGateDecision('request_changes')">Solicitar cambios</button>
-            <button class="reject" onclick="submitGateDecision('reject')">Rechazar</button>
-            <button class="approve" onclick="submitGateDecision('approve')">Aprobar</button>
-          </div>
-        </div>`;
+        if (currentApprovalKey !== approvalKey) {
+          currentApprovalKey = approvalKey;
+          container.innerHTML = `<div class="approval-card">
+            <h3>Aprobación de ${esc(hStage(g.stage_name))}</h3>
+            <div class="approval-meta">${esc(st.active_request ? `${st.active_request.project_name} / ${st.active_request.id}` : (rep.workflow_name || 'Pipeline'))} · Gate: ${esc(g.gate_name)} · Evidencias reales: ${passCnt}/${evs.length} PASS</div>
+            <p style="font-size:0.86rem;color:var(--text);margin:0 0 12px">La etapa <strong>${esc(hStage(g.stage_name))}</strong> ha finalizado su propuesta. Revisa el entregable directamente aquí y decide si continuar, solicitar cambios o detener el flujo.</p>
+
+            ${delivs.length ? `
+              <div style="margin-bottom:14px">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                    <span style="font-size:0.75rem;text-transform:uppercase;color:var(--muted);font-weight:700">Entregable a aprobar:</span>
+                    ${delivs.map(d => `<button type="button" class="secondary" style="padding:5px 10px;font-size:0.78rem;border-color:var(--accent)" onclick="loadApprovalPreview('${esc(d)}')">📄 ${esc(d)}</button>`).join('')}
+                  </div>
+                  <div style="display:flex;align-items:center;gap:8px">
+                    <a href="#" onclick="event.preventDefault();openDeliverableFile('${esc(primaryDeliv)}')" style="font-size:0.8rem;color:var(--blue);text-decoration:none;font-weight:600">Abrir en Entregables ↗</a>
+                  </div>
+                </div>
+                <div id="apPreviewWrap" style="background:var(--panel-2);border:1px solid var(--border);border-radius:10px;overflow:hidden">
+                  <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-bottom:1px solid var(--border);background:rgba(255,255,255,0.02)">
+                    <strong id="apPreviewTitle" style="font-size:0.82rem;color:#fff">${esc(primaryDeliv)}</strong>
+                    <div style="display:flex;gap:6px;align-items:center">
+                      <div class="seg-btns">
+                        <button type="button" id="btnApPrev" class="active" onclick="setApprovalPreviewMode('preview')">Vista previa</button>
+                        <button type="button" id="btnApRaw" onclick="setApprovalPreviewMode('raw')">Raw</button>
+                      </div>
+                      <button type="button" class="secondary" style="padding:4px 8px;font-size:0.74rem" onclick="toggleApprovalPreview()">Ocultar</button>
+                    </div>
+                  </div>
+                  <div id="apPreviewMd" class="md-preview" style="max-height:380px;overflow:auto;border:none;border-radius:0"></div>
+                  <pre id="apPreviewRaw" class="raw-box" style="display:none;max-height:380px;overflow:auto;border:none;border-radius:0;margin:0"></pre>
+                </div>
+              </div>
+            ` : `<div style="font-size:0.82rem;color:var(--muted);margin-bottom:12px">No se encontró un archivo entregable específico en esta etapa. <a href="#" onclick="event.preventDefault();navigate('deliverables')" style="color:var(--blue)">Ver Entregables ↗</a></div>`}
+
+            <div style="display:grid;grid-template-columns:200px 1fr;gap:10px;margin-bottom:12px">
+              <input type="text" id="apActor" value="${esc(approverDef)}" placeholder="Tu rol" />
+              <input type="text" id="apComment" placeholder="Observaciones, cambios solicitados o motivo de rechazo..." />
+            </div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap">
+              ${primaryDeliv ? `<button class="secondary" onclick="toggleApprovalPreview()">👁 Ver / Ocultar propuesta</button>` : ''}
+              <button class="changes" onclick="submitGateDecision('request_changes')">Solicitar cambios</button>
+              <button class="reject" onclick="submitGateDecision('reject')">Rechazar</button>
+              <button class="approve" onclick="submitGateDecision('approve')">Aprobar</button>
+            </div>
+          </div>`;
+          if (primaryDeliv) loadApprovalPreview(primaryDeliv);
+        }
       } else {
+        currentApprovalKey = '';
         container.innerHTML = '<div class="card" style="color:var(--muted);text-align:center;padding:28px">✅ No tienes aprobaciones pendientes en este momento.</div>';
       }
 
@@ -1226,31 +1369,115 @@
         : '<div style="color:var(--muted);font-size:0.84rem">Aún no hay decisiones registradas.</div>';
     }
 
+    const DELIV_GROUPS = [
+      { num: 1, key: 'analysis', title: 'Análisis funcional', desc: 'Historias, requerimientos y criterios', patterns: ['discovery', 'requirements', 'clarification', 'analysis'] },
+      { num: 2, key: 'architecture', title: 'Arquitectura de software', desc: 'Diagramas, decisiones y modelo de datos', patterns: ['architecture', 'design', 'uiux', 'blueprint'] },
+      { num: 3, key: 'code', title: 'Código fuente', desc: 'Archivos generados, cambios y diferencias', patterns: ['backend', 'frontend', 'development', 'implementation', 'database'] },
+      { num: 4, key: 'tests', title: 'Informe de pruebas', desc: 'Pruebas unitarias, integración y cobertura', patterns: ['test', 'qa'] },
+      { num: 5, key: 'quality', title: 'Calidad y seguridad', desc: 'Hallazgos, vulnerabilidades y revisión', patterns: ['codereview', 'review', 'security'] },
+      { num: 6, key: 'release', title: 'Paquete de entrega', desc: 'Versión, documentación y despliegue', patterns: ['deployment', 'release', 'devops'] }
+    ];
+    let selectedDelivGroupKey = '';
+
+    function humanDocName(filename) {
+      const low = (filename || '').toLowerCase();
+      if (low.includes('discovery')) return 'Descubrimiento';
+      if (low.includes('requirements')) return 'Requisitos';
+      if (low.includes('clarification')) return 'Aclaraciones';
+      if (low.includes('architecture')) return 'Arquitectura';
+      if (low.includes('backend')) return 'Backend';
+      if (low.includes('frontend')) return 'Frontend';
+      if (low.includes('development')) return 'Implementación';
+      if (low.includes('test') || low.includes('qa')) return 'Pruebas QA';
+      if (low.includes('codereview') || low.includes('review')) return 'Revisión de Código';
+      if (low.includes('deployment')) return 'Despliegue';
+      return filename;
+    }
+
+    function getGroupFiles(group, arts) {
+      return (arts || []).filter(f => {
+        const low = f.toLowerCase();
+        if (!low.endsWith('.md')) return false;
+        return group.patterns.some(p => low.includes(p));
+      });
+    }
+
     function renderDeliverables(rep) {
       const arts = st.artifacts || [];
-      const groups = [
-        { num: 1, title: 'Análisis funcional', desc: 'Historias, requerimientos y criterios de aceptación', match: ['stage-discoveryprocessor.md', 'stage-requirementsprocessor.md'] },
-        { num: 2, title: 'Arquitectura de software', desc: 'Diagramas, decisiones y modelo de datos', match: ['stage-architectureprocessor.md', 'architecture-blueprint.md'] },
-        { num: 3, title: 'Código fuente', desc: 'Archivos generados, cambios y diferencias', match: ['stage-backendprocessor.md', 'stage-frontendprocessor.md', 'stage-developmentprocessor.md'] },
-        { num: 4, title: 'Informe de pruebas', desc: 'Pruebas unitarias, integración y cobertura real', match: ['stage-testprocessor.md', 'stage-qaprocessor.md'] },
-        { num: 5, title: 'Calidad y seguridad', desc: 'Hallazgos, vulnerabilidades y revisión', match: ['stage-codereviewprocessor.md'] },
-        { num: 6, title: 'Paquete de entrega', desc: 'Versión, documentación y notas de lanzamiento', match: ['stage-deploymentprocessor.md'] }
-      ];
+      if (!selectedDelivGroupKey) {
+        const firstAvail = DELIV_GROUPS.find(g => getGroupFiles(g, arts).length > 0);
+        if (firstAvail) selectedDelivGroupKey = firstAvail.key;
+      }
 
-      document.getElementById('deliverablesGroupedList').innerHTML = groups.map(g => {
-        const found = g.match.find(f => arts.includes(f));
-        return `<div class="deliv-row" onclick="${found ? `openDeliverableFile('${found}')` : ''}">
-          <div style="display:flex;align-items:center;gap:14px">
-            <div class="deliv-num">${g.num}</div>
-            <div><strong style="color:#fff">${g.title}</strong><div style="font-size:0.78rem;color:var(--muted)">${g.desc}</div></div>
+      document.getElementById('deliverablesGroupedList').innerHTML = DELIV_GROUPS.map(g => {
+        const files = getGroupFiles(g, arts);
+        const isSel = selectedDelivGroupKey === g.key;
+        return `<div class="deliv-row" style="${isSel ? 'border-color:var(--accent);background:rgba(249,115,22,0.08)' : ''}" onclick="selectDeliverableGroup('${g.key}')">
+          <div style="display:flex;align-items:center;gap:12px">
+            <div class="deliv-num" style="${isSel ? 'background:var(--accent);color:#fff' : ''}">${g.num}</div>
+            <div><strong style="color:#fff;font-size:0.88rem">${g.title}</strong><div style="font-size:0.74rem;color:var(--muted)">${g.desc}</div></div>
           </div>
-          <span class="badge ${found ? 'green' : ''}">${found ? 'Disponible' : 'Pendiente'}</span>
+          <span class="badge ${files.length ? 'green' : ''}">${files.length ? `${files.length} doc${files.length > 1 ? 's' : ''}` : 'Pendiente'}</span>
         </div>`;
       }).join('');
 
-      document.getElementById('rawArtifactsButtons').innerHTML = arts.map(a =>
-        `<button class="secondary" style="padding:5px 10px;font-size:0.76rem" onclick="openDeliverableFile('${esc(a)}')">${esc(a)}</button>`
-      ).join('');
+      const techArts = arts.filter(a => a.toLowerCase().endsWith('.json'));
+      document.getElementById('rawArtifactsButtons').innerHTML = techArts.length
+        ? techArts.map(a => `<button class="secondary" style="padding:5px 10px;font-size:0.74rem" onclick="openDeliverableFile('${esc(a)}')">${esc(a)}</button>`).join('')
+        : '<span style="font-size:0.76rem;color:var(--muted)">Sin archivos JSON generados aún.</span>';
+
+      // Render pills for the currently selected group
+      const activeGroup = DELIV_GROUPS.find(g => g.key === selectedDelivGroupKey);
+      if (activeGroup) {
+        const files = getGroupFiles(activeGroup, arts);
+        document.getElementById('viewerGroupTitle').textContent = activeGroup.title;
+        const pillsEl = document.getElementById('delivCategoryFiles');
+        if (files.length) {
+          pillsEl.innerHTML = files.map(f => {
+            const active = viewerFile === f;
+            return `<button type="button" class="${active ? '' : 'secondary'}" style="padding:6px 12px;font-size:0.78rem" onclick="openDeliverableFile('${esc(f)}')">📄 ${esc(humanDocName(f))}</button>`;
+          }).join('');
+          if (!viewerFile || (!files.includes(viewerFile) && !viewerFile.endsWith('.json'))) {
+            loadDeliverableContent(files[0]);
+          }
+        } else {
+          pillsEl.innerHTML = '';
+          if (!viewerFile || !viewerFile.endsWith('.json')) {
+            document.getElementById('viewerFileTitle').textContent = 'Aún no hay documentos en esta categoría.';
+            document.getElementById('mdPreviewBox').innerHTML = '<div style="color:var(--muted);font-size:0.86rem">Esta etapa todavía no ha generado entregables. Cuando el flujo avance, aparecerán aquí automáticamente.</div>';
+            document.getElementById('mdPreviewBox').style.display = 'block';
+            document.getElementById('mdRawBox').style.display = 'none';
+          }
+        }
+      }
+    }
+
+    function selectDeliverableGroup(key) {
+      selectedDelivGroupKey = key;
+      const group = DELIV_GROUPS.find(g => g.key === key);
+      const files = group ? getGroupFiles(group, st.artifacts || []) : [];
+      viewerFile = files[0] || '';
+      renderDeliverables(st?.last_report);
+      if (files[0]) loadDeliverableContent(files[0]);
+    }
+
+    async function loadDeliverableContent(name) {
+      if (!name) return;
+      viewerFile = name;
+      document.getElementById('viewerFileTitle').textContent = name;
+      const res = await fetch('/api/artifact?name=' + encodeURIComponent(name));
+      const data = await res.json();
+      viewerContent = data.content || data.error || '';
+      renderViewer();
+      // Refresh active pill highlight
+      const activeGroup = DELIV_GROUPS.find(g => g.key === selectedDelivGroupKey);
+      if (activeGroup) {
+        const files = getGroupFiles(activeGroup, st.artifacts || []);
+        document.getElementById('delivCategoryFiles').innerHTML = files.map(f => {
+          const active = viewerFile === f;
+          return `<button type="button" class="${active ? '' : 'secondary'}" style="padding:6px 12px;font-size:0.78rem" onclick="openDeliverableFile('${esc(f)}')">📄 ${esc(humanDocName(f))}</button>`;
+        }).join('');
+      }
     }
 
     function renderAdmin() {
@@ -1337,6 +1564,48 @@
       setTimeout(refreshStatus, 250);
     }
 
+    const AGENT_HUMAN_NAMES = {
+      'product-analyst': 'Product Analyst',
+      'ui-ux-designer': 'UI/UX Designer',
+      'solution-architect': 'Solution Architect',
+      'backend-developer': 'Backend Developer',
+      'frontend-developer': 'Frontend Developer',
+      'database-expert': 'Database Expert',
+      'qa-engineer': 'QA Engineer',
+      'code-reviewer': 'Code Reviewer',
+      'devops-engineer': 'DevOps Engineer'
+    };
+
+    const STAGE_ACTIVITIES = {
+      Discovery: 'Analizando visión y usuarios',
+      Analysis: 'Analizando alcance y riesgos',
+      Requirements: 'Definiendo historias y criterios',
+      Design: 'Diseñando arquitectura y UI',
+      Architecture: 'Diseñando arquitectura y APIs',
+      Implementation: 'Escribiendo código fuente',
+      Development: 'Implementando módulos y tests',
+      Testing: 'Ejecutando pruebas reales',
+      Review: 'Auditando calidad y seguridad',
+      Deployment: 'Preparando paquete de entrega'
+    };
+
+    function resolveAgentDisplay(stage, primaryProc) {
+      const id = primaryProc?.agent_id || '';
+      if (id && AGENT_HUMAN_NAMES[id]) return AGENT_HUMAN_NAMES[id];
+      if (id) return id;
+      const pn = (primaryProc?.processor_name || stage.stage_name || '').toLowerCase();
+      if (pn.includes('discovery') || pn.includes('requirement') || pn.includes('analysis')) return 'Product Analyst';
+      if (pn.includes('uiux') || pn.includes('ux')) return 'UI/UX Designer';
+      if (pn.includes('arch') || pn.includes('design')) return 'Solution Architect';
+      if (pn.includes('backend') || pn.includes('dev')) return 'Backend Developer';
+      if (pn.includes('frontend')) return 'Frontend Developer';
+      if (pn.includes('database')) return 'Database Expert';
+      if (pn.includes('test') || pn.includes('qa')) return 'QA Engineer';
+      if (pn.includes('review')) return 'Code Reviewer';
+      if (pn.includes('deploy')) return 'DevOps Engineer';
+      return primaryProc?.processor_name || hStage(stage.stage_name);
+    }
+
     function renderAgentFlowGraph(rep) {
       const el = document.getElementById('agentFlowGraph');
       if (!el) return;
@@ -1351,9 +1620,9 @@
         (st.approvals || []).filter(a => a.decision === 'request_changes').map(a => a.stage_name)
       );
 
-      const nodeW = 148, nodeH = 62, gapX = 48, padX = 20, topY = 46;
-      const totalW = Math.max(600, padX * 2 + stages.length * nodeW + (stages.length - 1) * gapX);
-      const totalH = 132;
+      const nodeW = 192, nodeH = 74, gapX = 48, padX = 20, topY = 46;
+      const totalW = Math.max(660, padX * 2 + stages.length * nodeW + (stages.length - 1) * gapX);
+      const totalH = 144;
 
       let defs = `<defs>
         <marker id="arrowYellow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
@@ -1376,7 +1645,8 @@
         const y = topY;
         const procs = s.processors || [];
         const primaryProc = procs[0] || {};
-        const agentLabel = primaryProc.agent_id || hStage(s.stage_name);
+        const agentName = resolveAgentDisplay(s, primaryProc);
+        const activityLabel = STAGE_ACTIVITIES[s.stage_name] || hStage(s.stage_name);
         const healCount = procs.reduce((acc, p) => acc + (p.self_heal_attempts || 0), 0);
         const extraAttempts = procs.reduce((acc, p) => acc + Math.max(0, (p.attempts || 1) - 1), 0);
         const wasReturned = reworkStages.has(s.stage_name) || extraAttempts > 0;
@@ -1407,12 +1677,12 @@
         let stroke = '#334155', fill = '#131a2a', dotColor = '#64748b', statusTxt = s.status;
         let pulse = '';
         if (s.status === 'Running') {
-          stroke = '#22c55e'; fill = 'rgba(34,197,94,0.14)'; dotColor = '#22c55e'; statusTxt = 'Trabajando...';
+          stroke = '#22c55e'; fill = 'rgba(34,197,94,0.14)'; dotColor = '#22c55e'; statusTxt = 'Trabajando ahora...';
           pulse = `<rect x="${x - 3}" y="${y - 3}" width="${nodeW + 6}" height="${nodeH + 6}" rx="12" fill="none" stroke="#22c55e" stroke-width="2" class="pulse-node" />`;
         } else if (s.status === 'Completed') {
-          stroke = '#eab308'; fill = 'rgba(234,179,8,0.12)'; dotColor = '#eab308'; statusTxt = i < stages.length - 1 ? 'Pasó tarea →' : 'Finalizado ✓';
+          stroke = '#eab308'; fill = 'rgba(234,179,8,0.12)'; dotColor = '#eab308'; statusTxt = i < stages.length - 1 ? 'Entregó y pasó →' : 'Finalizado ✓';
         } else if (s.status === 'Suspended') {
-          stroke = '#f97316'; fill = 'rgba(249,115,22,0.14)'; dotColor = '#f97316'; statusTxt = '⏸ En revisión';
+          stroke = '#f97316'; fill = 'rgba(249,115,22,0.14)'; dotColor = '#f97316'; statusTxt = '⏸ Esperando aprobación';
         } else if (s.status === 'Failed' || s.status === 'Rejected') {
           stroke = '#ef4444'; fill = 'rgba(239,68,68,0.14)'; dotColor = '#ef4444';
         }
@@ -1421,9 +1691,9 @@
           ${pulse}
           <rect x="${x}" y="${y}" width="${nodeW}" height="${nodeH}" rx="10" fill="${fill}" stroke="${stroke}" stroke-width="2" />
           <circle cx="${x + 14}" cy="${y + 20}" r="5" fill="${dotColor}" />
-          <text x="${x + 25}" y="${y + 24}" fill="#ffffff" font-size="11.5" font-weight="700">${esc(hStage(s.stage_name).slice(0, 16))}</text>
-          <text x="${x + 12}" y="${y + 40}" fill="#93a4c3" font-size="10">${esc(String(agentLabel).slice(0, 20))}</text>
-          <text x="${x + 12}" y="${y + 54}" fill="${dotColor}" font-size="9.5" font-weight="700">${esc(statusTxt)}</text>
+          <text x="${x + 25}" y="${y + 24}" fill="#ffffff" font-size="12" font-weight="700">🤖 ${esc(agentName.slice(0, 20))}</text>
+          <text x="${x + 12}" y="${y + 43}" fill="#cbd5e1" font-size="10">${esc(activityLabel.slice(0, 28))}</text>
+          <text x="${x + 12}" y="${y + 60}" fill="${dotColor}" font-size="9.5" font-weight="700">${esc(statusTxt)}</text>
         </g>`;
       });
 
@@ -1676,14 +1946,13 @@
 
     async function openDeliverableFile(name) {
       navigate('deliverables');
-      const res = await fetch('/api/artifact?name=' + encodeURIComponent(name));
-      const data = await res.json();
-      viewerFile = name;
-      viewerContent = data.content || data.error || '';
-      document.getElementById('delivViewerCard').style.display = 'block';
-      document.getElementById('viewerFileTitle').textContent = name;
-      renderViewer();
-      document.getElementById('delivViewerCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const low = (name || '').toLowerCase();
+      const matchedGroup = DELIV_GROUPS.find(g => g.patterns.some(p => low.includes(p)));
+      if (matchedGroup) {
+        selectedDelivGroupKey = matchedGroup.key;
+      }
+      renderDeliverables(st?.last_report);
+      await loadDeliverableContent(name);
     }
 
     async function generateCode(apply) {

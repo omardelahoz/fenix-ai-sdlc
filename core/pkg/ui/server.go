@@ -197,19 +197,20 @@ func (s *Server) broadcast(evType string, payload map[string]any) {
 	case "processor.started":
 		if p, ok := payload["processor"].(string); ok {
 			s.activeProc = p
-			s.upsertLiveProcessorLocked(s.activeStage, p, "Running", "", "")
+			ag, _ := payload["agent"].(string)
+			s.upsertLiveProcessorLocked(s.activeStage, p, ag, "Running", "", "")
 		}
 	case "processor.completed":
 		if p, ok := payload["processor"].(string); ok {
 			deliv, _ := payload["deliverable"].(string)
-			s.upsertLiveProcessorLocked(s.activeStage, p, "Completed", "", deliv)
+			s.upsertLiveProcessorLocked(s.activeStage, p, "", "Completed", "", deliv)
 		}
 		s.activeProc = ""
 	case "processor.failed":
 		p, _ := payload["processor"].(string)
 		errMsg, _ := payload["error"].(string)
 		if p != "" {
-			s.upsertLiveProcessorLocked(s.activeStage, p, "Failed", errMsg, "")
+			s.upsertLiveProcessorLocked(s.activeStage, p, "", "Failed", errMsg, "")
 		}
 		s.activeProc = ""
 	case "gate.suspended":
@@ -261,7 +262,7 @@ func (s *Server) upsertLiveStageLocked(stageName, status string) {
 	})
 }
 
-func (s *Server) upsertLiveProcessorLocked(stageName, procName, status, errMsg, deliverable string) {
+func (s *Server) upsertLiveProcessorLocked(stageName, procName, agentID, status, errMsg, deliverable string) {
 	if stageName == "" || procName == "" {
 		return
 	}
@@ -273,6 +274,9 @@ func (s *Server) upsertLiveProcessorLocked(stageName, procName, status, errMsg, 
 		for j := range s.lastReport.Stages[i].Processors {
 			if s.lastReport.Stages[i].Processors[j].ProcessorName == procName {
 				s.lastReport.Stages[i].Processors[j].Status = status
+				if agentID != "" {
+					s.lastReport.Stages[i].Processors[j].AgentID = agentID
+				}
 				if errMsg != "" {
 					s.lastReport.Stages[i].Processors[j].Error = errMsg
 				}
@@ -284,6 +288,7 @@ func (s *Server) upsertLiveProcessorLocked(stageName, procName, status, errMsg, 
 		}
 		s.lastReport.Stages[i].Processors = append(s.lastReport.Stages[i].Processors, runtime.ProcessorExecutionRecord{
 			ProcessorName:   procName,
+			AgentID:         agentID,
 			Status:          status,
 			DeliverableFile: deliverable,
 			Error:           errMsg,
@@ -496,19 +501,19 @@ func (s *Server) handleEmit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		Event       string `json:"event"`
-		FDLPath     string `json:"fdl_path"`
-		Provider    string `json:"provider"`
-		Model       string `json:"model"`
-		AutoApprove bool   `json:"auto_approve"`
+		Event             string `json:"event"`
+		FDLPath           string `json:"fdl_path"`
+		Provider          string `json:"provider"`
+		Model             string `json:"model"`
+		AutoApprove       bool   `json:"auto_approve"`
+		SkipClarification bool   `json:"skip_clarification"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	if req.Event == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "event is required"})
-		return
+		req.Event = "ProductUpdated"
 	}
 
 	prov, err := s.resolveProv(req.Provider, req.Model)
@@ -539,6 +544,55 @@ func (s *Server) handleEmit(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.FDLPath == "" && len(ch.Workspace.FDLFiles) > 0 {
 		req.FDLPath = ch.Workspace.FDLFiles[0]
+	}
+
+	// Check if clarification (stack, platform, database, etc.) is needed before starting a direct run.
+	if !req.SkipClarification {
+		decisionsPath := filepath.Join(s.artifactsDir, "clarification-decisions.md")
+		if _, statErr := os.Stat(decisionsPath); os.IsNotExist(statErr) {
+			projName := filepath.Base(s.workspaceDir)
+			projDesc := ""
+			if s.db != nil {
+				if p, pErr := s.db.FindProjectByPath(s.workspaceDir); pErr == nil && p != nil {
+					if p.Name != "" {
+						projName = p.Name
+					}
+					projDesc = p.Description
+				}
+			}
+			if rawSpec, rErr := os.ReadFile(filepath.Join(s.workspaceDir, "PROJECT_SPEC.md")); rErr == nil && len(rawSpec) > 0 {
+				projDesc = string(rawSpec)
+			}
+			repoCtx, _ := brownfield.ScanRepository(s.workspaceDir)
+			isBF := repoCtx != nil && repoCtx.IsBrownfield
+			var stacks []string
+			if repoCtx != nil {
+				stacks = repoCtx.Stacks
+			}
+			if clarSess, needed := clarification.AssessRequest(clarification.AssessInput{
+				ProjectName:  projName,
+				FDLPath:      req.FDLPath,
+				EventName:    req.Event,
+				Title:        projName,
+				Description:  projDesc,
+				IsBrownfield: isBF,
+				KnownStacks:  stacks,
+			}); needed {
+				s.mu.Lock()
+				_ = clarification.SavePending(filepath.Dir(s.artifactsDir), clarSess)
+				s.pendingClarification = clarSess
+				s.mu.Unlock()
+				s.broadcast("clarification.requested", map[string]any{
+					"project":   projName,
+					"questions": len(clarSess.Questions),
+				})
+				writeJSON(w, http.StatusAccepted, map[string]any{
+					"status":        "awaiting_clarification",
+					"clarification": clarSess,
+				})
+				return
+			}
+		}
 	}
 
 	gateHandler := runtime.SuspendOnGateHandler
@@ -673,6 +727,20 @@ func (s *Server) recordRunOutcome(requestID, fdlPath, provName string, started t
 		_ = s.db.UpdateRequestStatus(requestID, reqStatus)
 	}
 
+	errMsg := ""
+	if runErr != nil {
+		errMsg = runErr.Error()
+	} else if rep != nil {
+		for _, st := range rep.Stages {
+			for _, pr := range st.Processors {
+				if pr.Error != "" {
+					errMsg = pr.Error
+					break
+				}
+			}
+		}
+	}
+
 	_ = s.db.RecordExecution(storage.ExecutionRecord{
 		RunID:             fmt.Sprintf("RUN-%d", time.Now().UnixNano()),
 		ProjectID:         activeProjID,
@@ -689,6 +757,7 @@ func (s *Server) recordRunOutcome(requestID, fdlPath, provName string, started t
 		StartedAt:         started,
 		CompletedAt:       time.Now().UTC(),
 		Duration:          time.Since(started).Round(time.Millisecond).String(),
+		ErrorMessage:      errMsg,
 	})
 }
 
@@ -765,7 +834,45 @@ func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.switchActiveProject(proj)
-		writeJSON(w, http.StatusCreated, map[string]any{"project": proj})
+		respPayload := map[string]any{"project": proj}
+		if body.Create {
+			fdlPath := filepath.Join(absPath, "product.fdl")
+			eventName := "ProductUpdated"
+			if ws, wsErr := host.LoadWorkspace(absPath); wsErr == nil && ws != nil {
+				if len(ws.FDLFiles) > 0 {
+					fdlPath = ws.FDLFiles[0]
+				}
+				if evs := ws.EventNames(); len(evs) > 0 {
+					eventName = evs[0]
+				}
+			}
+			repoCtx, _ := brownfield.ScanRepository(absPath)
+			isBF := repoCtx != nil && repoCtx.IsBrownfield
+			var stacks []string
+			if repoCtx != nil {
+				stacks = repoCtx.Stacks
+			}
+			if clarSess, needed := clarification.AssessRequest(clarification.AssessInput{
+				ProjectName:  proj.Name,
+				FDLPath:      fdlPath,
+				EventName:    eventName,
+				Title:        proj.Name,
+				Description:  proj.Description,
+				IsBrownfield: isBF,
+				KnownStacks:  stacks,
+			}); needed {
+				s.mu.Lock()
+				_ = clarification.SavePending(filepath.Dir(s.artifactsDir), clarSess)
+				s.pendingClarification = clarSess
+				s.mu.Unlock()
+				s.broadcast("clarification.requested", map[string]any{
+					"project":   proj.Name,
+					"questions": len(clarSess.Questions),
+				})
+				respPayload["clarification"] = clarSess
+			}
+		}
+		writeJSON(w, http.StatusCreated, respPayload)
 		return
 
 	case http.MethodDelete:
@@ -1508,7 +1615,7 @@ func (s *Server) handleClarificationAnswer(w http.ResponseWriter, r *http.Reques
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	ch, err := host.NewCompilerHost(wsDir)
+	ch, err := s.ensureCompilerHost(wsDir)
 	if err != nil {
 		s.mu.Lock()
 		s.running = false
@@ -1517,11 +1624,30 @@ func (s *Server) handleClarificationAnswer(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	evName := sess.EventName
+	if avail := ch.Workspace.EventNames(); len(avail) > 0 {
+		matched := false
+		for _, ev := range avail {
+			if strings.EqualFold(ev, evName) {
+				evName = ev
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			evName = avail[0]
+		}
+	}
+	fdlPath := sess.FDLPath
+	if fdlPath == "" && len(ch.Workspace.FDLFiles) > 0 {
+		fdlPath = ch.Workspace.FDLFiles[0]
+	}
+
 	gateHandler := runtime.SuspendOnGateHandler
 	if useAutoApprove {
 		gateHandler = runtime.AutoApproveGateHandler
 	}
-	s.runPipelineInBackground(ch, sess.EventName, sess.FDLPath, prov, gateHandler, sess.RequestID)
+	s.runPipelineInBackground(ch, evName, fdlPath, prov, gateHandler, sess.RequestID)
 
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"status":     "started",
