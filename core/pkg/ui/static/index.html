@@ -1148,6 +1148,21 @@
             </div>
           `;
         }
+      } else if (activeStep && activeStep.status === 'AwaitingApproval') {
+        askCard.style.display = 'block';
+        askCard.dataset.qKey = '';
+        askCard.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+            <strong style="color:var(--accent)">🔒 Permiso de ExecutionGuard en ${esc(activeStep.stage_name)} (${esc(activeStep.agent_name || activeStep.agent_id)})</strong>
+            <span class="badge yellow">Esperando autorización</span>
+          </div>
+          <p style="margin:0 0 10px;font-size:0.86rem;color:#fff">${esc(activeStep.loop_result?.summary || 'El agente solicita ejecutar una acción protegida por ExecutionGuard.')}</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <input type="text" id="orchGateComment" placeholder="Observación opcional..." style="flex:1;min-width:220px" />
+            <button class="reject" onclick="resumeOrchestrator('reject')">Denegar y continuar sin ejecutar</button>
+            <button class="approve" onclick="resumeOrchestrator('approve')">✓ Permitir y continuar</button>
+          </div>
+        `;
       } else if (activeStep && activeStep.status === 'AwaitingGate') {
         askCard.style.display = 'block';
         askCard.dataset.qKey = '';
@@ -1282,10 +1297,28 @@
 
     function renderApprovals(rep) {
       const container = document.getElementById('pendingApprovalsContainer');
-      const isPending = rep && rep.status === 'Suspended' && rep.pending_gate;
+      const plan = st?.orchestrator_plan;
+      const activeStep = plan && plan.steps && plan.steps[plan.active_step_idx];
+      const isOrchPending = activeStep && (activeStep.status === 'AwaitingApproval' || activeStep.status === 'AwaitingGate');
+      const isPending = isOrchPending || (rep && rep.status === 'Suspended' && rep.pending_gate);
       document.getElementById('approvalsCountBadge').textContent = isPending ? '1 pendiente' : '0 pendientes';
 
-      if (isPending) {
+      if (isOrchPending) {
+        const isGuard = activeStep.status === 'AwaitingApproval';
+        container.innerHTML = `<div class="approval-card">
+          <h3>${isGuard ? '🔒 Autorización de ExecutionGuard' : 'Aprobación de ' + esc(hStage(activeStep.stage_name))}</h3>
+          <div class="approval-meta">${esc(plan.project_name)} · Etapa: ${esc(hStage(activeStep.stage_name))} · Agente: ${esc(activeStep.agent_name || activeStep.agent_id)}</div>
+          <p style="font-size:0.88rem;color:#fff;margin:0 0 12px">${esc(activeStep.loop_result?.summary || 'El agente espera tu autorización para continuar.')}</p>
+          <div style="margin-bottom:12px">
+            <input type="text" id="orchGateComment" placeholder="Observaciones o cambios solicitados..." style="width:100%" />
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            ${!isGuard ? `<button class="changes" onclick="resumeOrchestrator('request_changes');navigate('executions')">Solicitar cambios</button>` : ''}
+            <button class="reject" onclick="resumeOrchestrator('reject');navigate('executions')">${isGuard ? 'Denegar y continuar sin ejecutar' : 'Rechazar'}</button>
+            <button class="approve" onclick="resumeOrchestrator('approve');navigate('executions')">${isGuard ? '✓ Permitir y continuar' : 'Aprobar'}</button>
+          </div>
+        </div>`;
+      } else if (isPending) {
         const g = rep.pending_gate;
         const stage = (rep.stages || []).find(s => s.stage_name === g.stage_name);
         const delivs = [];
