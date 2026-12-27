@@ -237,7 +237,7 @@ go run ./cmd/fenix policy verify
 go run ./cmd/fenix ui --dir fenix-examples   # Opens Mission Control at http://localhost:4321
 ```
 
-See [ROADMAP.md](ROADMAP.md), [ADR-0019](fenix-docs/adr/0019-web-dashboard-mission-control.md), [ADR-0020](fenix-docs/adr/0020-engineering-governance-agents-and-policies.md), and [ADR-0021](fenix-docs/adr/0021-sqlite-persistence-and-multi-project-registry.md) for full details.
+See [ROADMAP.md](ROADMAP.md), [ADR-0019](fenix-docs/adr/0019-web-dashboard-mission-control.md), [ADR-0020](fenix-docs/adr/0020-engineering-governance-agents-and-policies.md), [ADR-0021](fenix-docs/adr/0021-sqlite-persistence-and-multi-project-registry.md), and [ADR-0022](fenix-docs/adr/0022-execution-guard-and-permission-model.md) for full details.
 
 ---
 
