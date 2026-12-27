@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/agents"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/brownfield"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/config"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/contracts"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/host"
@@ -298,6 +299,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	s.mu.RUnlock()
 
 	ws, wsErr := host.LoadWorkspace(wsDir)
+	repoCtx, _ := brownfield.ScanRepository(wsDir)
 	agentList, _ := agents.LoadLayeredAgents(s.agentsDir, filepath.Join(wsDir, ".fenix", "agents"))
 	policyList, _ := policies.LoadLayeredPolicies(filepath.Join("fenix-system", "policies"), filepath.Join(wsDir, ".fenix", "policies"))
 	manifestSHA := ""
@@ -375,6 +377,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"workspace":           wsSummary,
+		"repo_context":        repoCtx,
 		"db_path":             dbPath,
 		"active_project_id":   activeProjID,
 		"projects":            projectsList,

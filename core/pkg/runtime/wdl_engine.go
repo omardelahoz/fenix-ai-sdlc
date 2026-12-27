@@ -13,6 +13,7 @@ import (
 
 	"github.com/omardelahoz/fenix-ai-sdlc/core/internal/parser/grammar"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/agents"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/brownfield"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/contracts"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/ir"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/kernel"
@@ -123,6 +124,7 @@ type WDLEngine struct {
 	policyResolver  *policies.PolicyResolver
 	validators      []validators.ValidatorRunner
 	maxHealAttempts int
+	repoContext     *brownfield.RepoContext
 }
 
 // NewWDLEngine creates a new WDL Pipeline Engine.
@@ -192,6 +194,13 @@ func (e *WDLEngine) WithMaxHealAttempts(maxAttempts int) *WDLEngine {
 		maxAttempts = 0
 	}
 	e.maxHealAttempts = maxAttempts
+	return e
+}
+
+// WithRepoContext attaches a scanned brownfield repository context so agents inspect
+// existing code and apply scoped changes on an isolated Git branch.
+func (e *WDLEngine) WithRepoContext(rc *brownfield.RepoContext) *WDLEngine {
+	e.repoContext = rc
 	return e
 }
 
@@ -514,6 +523,16 @@ func (e *WDLEngine) executeSingleProcessor(ctx context.Context, procNode *gramma
 			}
 		}
 	}
+	if e.repoContext != nil && e.repoContext.IsBrownfield {
+		if summary := e.repoContext.PromptSummary(); summary != "" {
+			if input.AgentPrompt != "" {
+				input.AgentPrompt += "\n\n" + summary
+			} else {
+				input.AgentPrompt = summary
+			}
+		}
+	}
+
 	e.emitEvent("processor.started", map[string]any{
 		"processor": procNode.Name,
 		"agent":     input.AgentID,
@@ -575,7 +594,17 @@ func (e *WDLEngine) executeSingleProcessor(ctx context.Context, procNode *gramma
 			// Real source code emission during Implementation stages when FDL is available.
 			if isCodeEmissionProcessor(procNode.Name) && e.fdlPath != "" {
 				targetDir := ""
-				if e.outDir != "" {
+				useBrownfield := false
+				repoSummary := ""
+				branchSlug := "implementation"
+				if e.repoContext != nil && e.repoContext.IsBrownfield {
+					targetDir = e.repoContext.RootDir
+					useBrownfield = true
+					repoSummary = e.repoContext.PromptSummary()
+					if input.IR != nil && strings.TrimSpace(input.IR.Product.Name) != "" {
+						branchSlug = input.IR.Product.Name
+					}
+				} else if e.outDir != "" {
 					prodSlug := "app"
 					if input.IR != nil && strings.TrimSpace(input.IR.Product.Name) != "" {
 						prodSlug = strings.ToLower(strings.TrimSpace(input.IR.Product.Name))
@@ -583,11 +612,14 @@ func (e *WDLEngine) executeSingleProcessor(ctx context.Context, procNode *gramma
 					targetDir = filepath.Join(e.outDir, "generated", prodSlug)
 				}
 				genRes, genErr := RunGenerate(ctx, CodeGenOptions{
-					FDLPath:   e.fdlPath,
-					OutDir:    e.outDir,
-					TargetDir: targetDir,
-					Provider:  e.provider,
-					Apply:     true,
+					FDLPath:            e.fdlPath,
+					OutDir:             e.outDir,
+					TargetDir:          targetDir,
+					Provider:           e.provider,
+					Apply:              true,
+					RepoContext:        repoSummary,
+					UseBrownfieldPatch: useBrownfield,
+					BrownfieldBranch:   branchSlug,
 				})
 				if genErr != nil {
 					rec.Status = "Failed"
@@ -604,9 +636,15 @@ func (e *WDLEngine) executeSingleProcessor(ctx context.Context, procNode *gramma
 				var fb strings.Builder
 				fb.WriteString("\n\n## Código Fuente Generado en Disco\n\n")
 				fmt.Fprintf(&fb, "- **Carpeta destino:** `%s`\n", genRes.TargetDir)
+				if genRes.BranchName != "" {
+					fmt.Fprintf(&fb, "- **Rama Git aislada (Brownfield):** `%s`\n", genRes.BranchName)
+				}
 				for _, ch := range genRes.Changes {
 					e.generatedFiles = append(e.generatedFiles, ch.Path)
 					fmt.Fprintf(&fb, "- `%s` (%s)\n", ch.Path, ch.Action)
+				}
+				if genRes.DiffStat != "" {
+					fmt.Fprintf(&fb, "\n### Git Status\n```\n%s\n```\n", genRes.DiffStat)
 				}
 				e.genMu.Unlock()
 				mdContent += fb.String()
@@ -943,13 +981,20 @@ func RunWDL(ctx context.Context, opts WDLRunOptions) (*WorkflowRunReport, error)
 	agentList, _ := agents.LoadLayeredAgents(filepath.Join("fenix-system", "agents"), filepath.Join(filepath.Dir(opts.WDLPath), ".fenix", "agents"))
 	policyList, _ := policies.LoadLayeredPolicies(filepath.Join("fenix-system", "policies"), filepath.Join(filepath.Dir(opts.WDLPath), ".fenix", "policies"))
 	policyResolver, _, _ := policies.NewPolicyResolver("fenix-system")
+	var repoCtx *brownfield.RepoContext
+	if opts.FDLPath != "" {
+		if rc, rErr := brownfield.ScanRepository(filepath.Dir(opts.FDLPath)); rErr == nil && rc.IsBrownfield {
+			repoCtx = rc
+		}
+	}
 	engine := NewWDLEngine(k, reg, opts.GateHandler).
 		WithOutputDir(outDir).
 		WithEventSink(opts.EventSink).
 		WithAgents(agentList).
 		WithPolicies(policyList).
 		WithPolicyResolver(policyResolver).
-		WithCodeGenContext(opts.FDLPath, opts.Provider)
+		WithCodeGenContext(opts.FDLPath, opts.Provider).
+		WithRepoContext(repoCtx)
 
 	report, runErr := engine.ExecutePipeline(ctx, wdlDoc.WorkflowName, pipeline, procInput)
 	if report != nil {
