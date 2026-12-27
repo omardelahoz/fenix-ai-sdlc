@@ -514,6 +514,26 @@
             </div>
           </div>
 
+          <div id="policyDetailCard" class="card" style="display:none">
+            <div class="viewer-bar">
+              <div>
+                <strong id="polDetailTitle" style="font-size:1rem">Política</strong>
+                <span id="polDetailMeta" class="badge" style="margin-left:8px"></span>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                <div class="mode-toggle">
+                  <button id="btnPolPreview" class="active" onclick="setPolMode('preview')">Preview</button>
+                  <button id="btnPolEdit" onclick="setPolMode('edit')">Editar</button>
+                </div>
+                <span id="polSaveMsg" style="font-size:0.78rem;color:var(--green)"></span>
+                <button id="btnPolSave" style="padding:6px 12px;font-size:0.78rem;display:none" onclick="savePolicyFile()">💾 Guardar</button>
+                <button class="secondary" style="padding:5px 10px;font-size:0.78rem" onclick="document.getElementById('policyDetailCard').style.display='none'">Cerrar ✕</button>
+              </div>
+            </div>
+            <div id="polDetailPreview" class="md-preview"></div>
+            <textarea id="polDetailEditor" style="display:none;min-height:380px;font-family:ui-monospace,Consolas,monospace;font-size:0.8rem;line-height:1.5;white-space:pre;overflow-x:auto"></textarea>
+          </div>
+
           <div id="adminPoliciesGrid" class="two-col"></div>
         </section>
 
@@ -552,7 +572,7 @@
               <div class="field"><label>Instalar dependencias (npm / go get / dotnet add)</label>
                 <select id="permDeps"><option value="ASK">Pedir aprobación</option><option value="ALLOW">Automático</option><option value="DENY">Bloqueado</option></select>
               </div>
-              <div class="field"><label>Subir a rama fenix/* y crear PR</label>
+              <div class="field"><label>Subir cambios a rama de trabajo y crear PR</label>
                 <select id="permGitPR"><option value="ALLOW">Automático</option><option value="ASK">Pedir aprobación</option><option value="DENY">Bloqueado</option></select>
               </div>
               <div class="field"><label>Comandos PowerShell / shell personalizados</label>
@@ -1088,11 +1108,14 @@
       document.getElementById('policiesSub').textContent = `Catálogo verificado: ${(st.policies || []).length} políticas · SHA-256 ${st.policy_manifest_sha || 'n/a'}`;
       document.getElementById('adminPoliciesGrid').innerHTML = (st.policies || []).map(p => `
         <div class="card" style="margin-bottom:0">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap">
             <strong>${esc(p.name)}</strong>
-            <span class="badge">${esc(p.id)} v${esc(p.version)}</span>
+            <span class="badge ${p.source_layer === 'project' ? 'blue' : ''}">${esc(p.id)} v${esc(p.version)} (${esc(p.source_layer || 'system')})</span>
           </div>
-          <div style="font-size:0.78rem;color:var(--muted)">Capa: ${esc(p.source_layer || 'system')}</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+            <button class="secondary" style="padding:6px 10px;font-size:0.78rem" onclick="inspectPolicy('${esc(p.id)}')">👁 Ver / Editar</button>
+            ${p.source_layer === 'project' ? `<button class="reject" style="padding:6px 10px;font-size:0.78rem" onclick="deleteCustomPolicy('${esc(p.id)}')">🗑 Eliminar</button>` : ''}
+          </div>
         </div>`).join('');
     }
 
@@ -1319,6 +1342,67 @@
       if (!res.ok) { alert(data.error || 'Error al crear agente'); return; }
       document.getElementById('newAgentCard').style.display = 'none';
       ['agName','agRole','agMission','agBehavior','agSkills','agConstraints'].forEach(id => document.getElementById(id).value = '');
+      refreshStatus();
+    }
+
+    let currentPolicyId = '';
+    let currentPolicyContent = '';
+    let currentPolMode = 'preview';
+    async function inspectPolicy(id) {
+      const res = await fetch('/api/policies/detail?id=' + encodeURIComponent(id));
+      const data = await res.json();
+      if (!res.ok) { alert(data.error || 'No se pudo cargar la política'); return; }
+      currentPolicyId = id;
+      currentPolicyContent = data.content || '';
+      const p = data.policy || {};
+      document.getElementById('polDetailTitle').textContent = `${p.name || id} (${p.id || id})`;
+      document.getElementById('polDetailMeta').textContent = `v${p.version || '1.0.0'} · ${p.source_layer || 'system'}`;
+      document.getElementById('polSaveMsg').textContent = '';
+      document.getElementById('policyDetailCard').style.display = 'block';
+      setPolMode('preview');
+      document.getElementById('policyDetailCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function setPolMode(mode) {
+      currentPolMode = mode;
+      document.getElementById('btnPolPreview').classList.toggle('active', mode === 'preview');
+      document.getElementById('btnPolEdit').classList.toggle('active', mode === 'edit');
+      const prev = document.getElementById('polDetailPreview');
+      const ed = document.getElementById('polDetailEditor');
+      const saveBtn = document.getElementById('btnPolSave');
+      if (mode === 'preview') {
+        prev.innerHTML = renderMarkdown(currentPolicyContent);
+        prev.style.display = 'block';
+        ed.style.display = 'none';
+        saveBtn.style.display = 'none';
+      } else {
+        ed.value = currentPolicyContent;
+        ed.style.display = 'block';
+        prev.style.display = 'none';
+        saveBtn.style.display = 'inline-flex';
+      }
+    }
+
+    async function savePolicyFile() {
+      if (!currentPolicyId) return;
+      const content = document.getElementById('polDetailEditor').value;
+      const res = await fetch('/api/policies/file', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ id: currentPolicyId, content })
+      });
+      const data = await res.json();
+      if (!res.ok) { alert(data.error || 'Error al guardar política'); return; }
+      currentPolicyContent = content;
+      document.getElementById('polSaveMsg').textContent = '✓ Guardada';
+      setTimeout(() => { document.getElementById('polSaveMsg').textContent = ''; }, 2500);
+      refreshStatus();
+    }
+
+    async function deleteCustomPolicy(id) {
+      if (!confirm(`¿Eliminar la política personalizada "${id}" de este proyecto?`)) return;
+      const res = await fetch('/api/policies?id=' + encodeURIComponent(id), { method: 'DELETE' });
+      if (!res.ok) { const d = await res.json(); alert(d.error || 'Error al eliminar'); return; }
       refreshStatus();
     }
 
