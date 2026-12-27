@@ -141,10 +141,35 @@ func (c *Client) doRequest(ctx context.Context, method, endpoint, contentType st
 	return data, nil
 }
 
-// ValidateConnection verifies that the PAT can reach the configured Azure DevOps project.
+// ValidateConnection verifies that the active Azure CLI / PAT session can reach the configured project.
 func (c *Client) ValidateConnection(ctx context.Context) error {
 	endpoint := fmt.Sprintf("%s/_apis/projects/%s?api-version=%s", c.orgURL, url.PathEscape(c.project), apiVersion)
 	_, err := c.doRequest(ctx, http.MethodGet, endpoint, "", nil)
+	if err != nil && strings.Contains(err.Error(), "HTTP 404") {
+		return fmt.Errorf("Azure DevOps project %q does not exist yet (HTTP 404): provisioning projects is devops-engineer's responsibility — call handoff(target_agent=\"devops-engineer\")", c.project)
+	}
+	return err
+}
+
+// CreateProject provisions a new Azure DevOps team project (Git + Agile process) under orgURL.
+func (c *Client) CreateProject(ctx context.Context, description string) error {
+	if strings.TrimSpace(description) == "" {
+		description = "Project provisioned by Fénix AI SDLC DevOps Engineer"
+	}
+	payload := map[string]any{
+		"name":        c.project,
+		"description": description,
+		"capabilities": map[string]any{
+			"versioncontrol": map[string]string{
+				"sourceControlType": "Git",
+			},
+			"processTemplate": map[string]string{
+				"templateTypeId": "adcc42ab-9882-485e-a3ed-7678f01f66bc", // Standard Microsoft Agile template
+			},
+		},
+	}
+	endpoint := fmt.Sprintf("%s/_apis/projects?api-version=%s", c.orgURL, apiVersion)
+	_, err := c.doRequest(ctx, http.MethodPost, endpoint, "application/json", payload)
 	return err
 }
 
