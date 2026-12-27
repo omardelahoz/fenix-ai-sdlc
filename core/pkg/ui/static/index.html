@@ -1300,8 +1300,8 @@
       const container = document.getElementById('pendingApprovalsContainer');
       const plan = st?.orchestrator_plan;
       const activeStep = plan && plan.steps && plan.steps[plan.active_step_idx];
-      const isOrchPending = activeStep && (activeStep.status === 'AwaitingApproval' || activeStep.status === 'AwaitingGate');
-      const isPending = isOrchPending || (rep && rep.status === 'Suspended' && rep.pending_gate);
+      const isOrchPending = !st.running && activeStep && (activeStep.status === 'AwaitingApproval' || activeStep.status === 'AwaitingGate');
+      const isPending = !st.running && (isOrchPending || (rep && rep.status === 'Suspended' && rep.pending_gate));
       document.getElementById('approvalsCountBadge').textContent = isPending ? '1 pendiente' : '0 pendientes';
 
       if (isOrchPending) {
