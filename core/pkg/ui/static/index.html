@@ -1160,7 +1160,8 @@
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <input type="text" id="orchGateComment" placeholder="Observación opcional..." style="flex:1;min-width:220px" />
             <button class="reject" onclick="resumeOrchestrator('reject')">Denegar y continuar sin ejecutar</button>
-            <button class="approve" onclick="resumeOrchestrator('approve')">✓ Permitir y continuar</button>
+            <button class="secondary" onclick="resumeOrchestrator('approve')">✓ Permitir esta vez</button>
+            <button class="approve" onclick="resumeOrchestrator('approve_always')">⚡ Permitir siempre</button>
           </div>
         `;
       } else if (activeStep && activeStep.status === 'AwaitingGate') {
@@ -1315,7 +1316,8 @@
           <div style="display:flex;gap:10px;flex-wrap:wrap">
             ${!isGuard ? `<button class="changes" onclick="resumeOrchestrator('request_changes');navigate('executions')">Solicitar cambios</button>` : ''}
             <button class="reject" onclick="resumeOrchestrator('reject');navigate('executions')">${isGuard ? 'Denegar y continuar sin ejecutar' : 'Rechazar'}</button>
-            <button class="approve" onclick="resumeOrchestrator('approve');navigate('executions')">${isGuard ? '✓ Permitir y continuar' : 'Aprobar'}</button>
+            ${isGuard ? `<button class="secondary" onclick="resumeOrchestrator('approve');navigate('executions')">✓ Permitir esta vez</button>` : ''}
+            <button class="approve" onclick="resumeOrchestrator('${isGuard ? 'approve_always' : 'approve'}');navigate('executions')">${isGuard ? '⚡ Permitir siempre' : 'Aprobar'}</button>
           </div>
         </div>`;
       } else if (isPending) {
