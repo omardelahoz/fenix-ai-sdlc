@@ -1,0 +1,413 @@
+package tools
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/envcheck"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/security"
+)
+
+const (
+	maxReadBytes   = 32 * 1024
+	maxOutputChars = 4000
+	cmdTimeout     = 60 * time.Second
+)
+
+// ToolCall represents one action requested by an agent during its execution loop.
+type ToolCall struct {
+	Thought string         `json:"thought,omitempty"`
+	Action  string         `json:"action"`
+	Params  map[string]any `json:"params,omitempty"`
+}
+
+// ToolExecutionRecord captures the complete auditable trace of a single tool invocation.
+type ToolExecutionRecord struct {
+	Step           int       `json:"step"`
+	AgentID        string    `json:"agent_id"`
+	Tool           string    `json:"tool"`
+	Thought        string    `json:"thought,omitempty"`
+	Summary        string    `json:"summary"`
+	GuardDecision  string    `json:"guard_decision"`
+	GuardRuleID    string    `json:"guard_rule_id,omitempty"`
+	Success        bool      `json:"success"`
+	Output         string    `json:"output"`
+	FilesTouched   []string  `json:"files_touched,omitempty"`
+	ExitCode       int       `json:"exit_code,omitempty"`
+	DurationMS     int64     `json:"duration_ms"`
+	Timestamp      time.Time `json:"timestamp"`
+	NeedsApproval  bool      `json:"needs_approval,omitempty"`
+	NeedsUserInput bool      `json:"needs_user_input,omitempty"`
+	Question       string    `json:"question,omitempty"`
+	QuestionOpts   []string  `json:"question_options,omitempty"`
+	HandoffTarget  string    `json:"handoff_target,omitempty"`
+	HandoffReason  string    `json:"handoff_reason,omitempty"`
+	Completed      bool      `json:"completed,omitempty"`
+}
+
+// Executor runs agent tool calls safely inside ProjectRoot under ExecutionGuard.
+type Executor struct {
+	ProjectRoot  string
+	Guard        *security.ExecutionGuard
+	AllowedTools map[string]bool
+	EnvProbe     envcheck.ProbeFunc
+	OnRecord     func(rec ToolExecutionRecord)
+}
+
+// NewExecutor creates a project-confined tool executor for the given role and permission policy.
+func NewExecutor(projectRoot string, roleOrID string, policy security.PermissionPolicy) (*Executor, error) {
+	guard, err := security.NewExecutionGuard(projectRoot)
+	if err != nil {
+		return nil, err
+	}
+	guard = guard.WithPolicy(policy)
+	absRoot, err := filepath.Abs(filepath.Clean(projectRoot))
+	if err != nil {
+		return nil, err
+	}
+	allowed := make(map[string]bool)
+	for _, d := range AllowedToolsForRole(roleOrID) {
+		allowed[d.Name] = true
+	}
+	return &Executor{
+		ProjectRoot:  absRoot,
+		Guard:        guard,
+		AllowedTools: allowed,
+	}, nil
+}
+
+// Execute validates permissions via ExecutionGuard, runs the tool, and emits a ToolExecutionRecord.
+func (e *Executor) Execute(ctx context.Context, step int, agentID string, call ToolCall) ToolExecutionRecord {
+	start := time.Now().UTC()
+	rec := ToolExecutionRecord{
+		Step:      step,
+		AgentID:   agentID,
+		Tool:      strings.TrimSpace(call.Action),
+		Thought:   strings.TrimSpace(call.Thought),
+		Timestamp: start,
+	}
+	defer func() {
+		rec.DurationMS = time.Since(start).Milliseconds()
+		if len(rec.Output) > maxOutputChars {
+			rec.Output = rec.Output[:maxOutputChars] + "\n... [output truncated]"
+		}
+		if e.OnRecord != nil {
+			e.OnRecord(rec)
+		}
+	}()
+
+	if !e.AllowedTools[rec.Tool] {
+		rec.GuardDecision = string(security.DecisionDeny)
+		rec.GuardRuleID = "TOOL-NOT-ALLOWED"
+		rec.Summary = fmt.Sprintf("Herramienta no permitida para %s: %s", agentID, rec.Tool)
+		rec.Output = fmt.Sprintf("tool %q is not permitted for agent %q", rec.Tool, agentID)
+		return rec
+	}
+
+	switch rec.Tool {
+	case ToolListDir:
+		e.execListDir(&rec, call.Params)
+	case ToolReadFile:
+		e.execReadFile(&rec, call.Params)
+	case ToolWriteFile:
+		e.execWriteFile(&rec, call.Params)
+	case ToolPatchFile:
+		e.execPatchFile(&rec, call.Params)
+	case ToolRunCommand:
+		e.execRunCommand(ctx, &rec, call.Params)
+	case ToolCheckEnvironment:
+		e.execCheckEnv(ctx, &rec, call.Params)
+	case ToolAskUser:
+		e.execAskUser(&rec, call.Params)
+	case ToolHandoff:
+		e.execHandoff(&rec, call.Params)
+	case ToolCompleteTask:
+		e.execCompleteTask(&rec, call.Params)
+	default:
+		rec.GuardDecision = string(security.DecisionDeny)
+		rec.Summary = fmt.Sprintf("Herramienta desconocida: %s", rec.Tool)
+		rec.Output = "unknown tool"
+	}
+	return rec
+}
+
+func (e *Executor) resolveTarget(rel string) string {
+	rel = strings.TrimSpace(rel)
+	if rel == "" || rel == "." {
+		return e.ProjectRoot
+	}
+	if filepath.IsAbs(rel) {
+		return filepath.Clean(rel)
+	}
+	return filepath.Join(e.ProjectRoot, rel)
+}
+
+func (e *Executor) checkGuard(rec *ToolExecutionRecord, req security.ActionRequest) bool {
+	verdict := e.Guard.Evaluate(req)
+	rec.GuardDecision = string(verdict.Decision)
+	rec.GuardRuleID = verdict.RuleID
+	switch verdict.Decision {
+	case security.DecisionAllow:
+		return true
+	case security.DecisionAsk:
+		rec.NeedsApproval = true
+		rec.Output = fmt.Sprintf("Action requires human approval (%s): %s", verdict.RuleID, verdict.Reason)
+		return false
+	default:
+		rec.Output = fmt.Sprintf("Action blocked by ExecutionGuard (%s): %s", verdict.RuleID, verdict.Reason)
+		return false
+	}
+}
+
+func (e *Executor) execListDir(rec *ToolExecutionRecord, params map[string]any) {
+	rel := strParam(params, "path")
+	target := e.resolveTarget(rel)
+	rec.Summary = fmt.Sprintf("Listó directorio %s", displayRel(e.ProjectRoot, target))
+	if !e.checkGuard(rec, security.ActionRequest{Kind: security.ActionReadFile, TargetPath: target}) {
+		return
+	}
+	entries, err := os.ReadDir(target)
+	if err != nil {
+		rec.Output = err.Error()
+		return
+	}
+	var lines []string
+	for _, entry := range entries {
+		name := entry.Name()
+		if name == ".git" || name == "node_modules" || name == "_fenix" {
+			continue
+		}
+		if entry.IsDir() {
+			lines = append(lines, name+"/")
+		} else {
+			lines = append(lines, name)
+		}
+	}
+	rec.Success = true
+	if len(lines) == 0 {
+		rec.Output = "(empty directory)"
+	} else {
+		rec.Output = strings.Join(lines, "\n")
+	}
+}
+
+func (e *Executor) execReadFile(rec *ToolExecutionRecord, params map[string]any) {
+	rel := strParam(params, "path")
+	if rel == "" {
+		rec.Output = "path parameter is required"
+		return
+	}
+	target := e.resolveTarget(rel)
+	rec.Summary = fmt.Sprintf("Leyó %s", displayRel(e.ProjectRoot, target))
+	if !e.checkGuard(rec, security.ActionRequest{Kind: security.ActionReadFile, TargetPath: target}) {
+		return
+	}
+	data, err := os.ReadFile(target)
+	if err != nil {
+		rec.Output = err.Error()
+		return
+	}
+	if len(data) > maxReadBytes {
+		data = append(data[:maxReadBytes], []byte("\n... [file truncated]")...)
+	}
+	rec.Success = true
+	rec.Output = string(data)
+}
+
+func (e *Executor) execWriteFile(rec *ToolExecutionRecord, params map[string]any) {
+	rel := strParam(params, "path")
+	content := strParam(params, "content")
+	if rel == "" {
+		rec.Output = "path parameter is required"
+		return
+	}
+	target := e.resolveTarget(rel)
+	disp := displayRel(e.ProjectRoot, target)
+	rec.Summary = fmt.Sprintf("Escribió %s (%d bytes)", disp, len(content))
+	if !e.checkGuard(rec, security.ActionRequest{Kind: security.ActionWriteFile, TargetPath: target}) {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		rec.Output = err.Error()
+		return
+	}
+	if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
+		rec.Output = err.Error()
+		return
+	}
+	rec.Success = true
+	rec.FilesTouched = []string{disp}
+	rec.Output = fmt.Sprintf("wrote %d bytes to %s", len(content), disp)
+}
+
+func (e *Executor) execPatchFile(rec *ToolExecutionRecord, params map[string]any) {
+	rel := strParam(params, "path")
+	oldText := strParam(params, "target")
+	newText := strParam(params, "replacement")
+	if rel == "" || oldText == "" {
+		rec.Output = "path and target parameters are required"
+		return
+	}
+	target := e.resolveTarget(rel)
+	disp := displayRel(e.ProjectRoot, target)
+	rec.Summary = fmt.Sprintf("Modificó %s", disp)
+	if !e.checkGuard(rec, security.ActionRequest{Kind: security.ActionWriteFile, TargetPath: target}) {
+		return
+	}
+	raw, err := os.ReadFile(target)
+	if err != nil {
+		rec.Output = err.Error()
+		return
+	}
+	src := string(raw)
+	if !strings.Contains(src, oldText) {
+		rec.Output = fmt.Sprintf("target snippet not found in %s", disp)
+		return
+	}
+	updated := strings.Replace(src, oldText, newText, 1)
+	if err := os.WriteFile(target, []byte(updated), 0o644); err != nil {
+		rec.Output = err.Error()
+		return
+	}
+	rec.Success = true
+	rec.FilesTouched = []string{disp}
+	rec.Output = fmt.Sprintf("patched %s successfully", disp)
+}
+
+func (e *Executor) execRunCommand(ctx context.Context, rec *ToolExecutionRecord, params map[string]any) {
+	cmdBin := strParam(params, "command")
+	args := strSliceParam(params, "args")
+	if cmdBin == "" {
+		rec.Output = "command parameter is required"
+		return
+	}
+	rec.Summary = fmt.Sprintf("Ejecutó: %s %s", cmdBin, strings.Join(args, " "))
+	if !e.checkGuard(rec, security.ActionRequest{
+		Kind:       security.ActionRunCommand,
+		TargetPath: e.ProjectRoot,
+		Command:    cmdBin,
+		Args:       args,
+	}) {
+		return
+	}
+
+	tctx, cancel := context.WithTimeout(ctx, cmdTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(tctx, cmdBin, args...)
+	cmd.Dir = e.ProjectRoot
+	if strings.EqualFold(filepath.Base(cmdBin), "go") || strings.EqualFold(filepath.Base(cmdBin), "go.exe") {
+		cmd.Env = append(os.Environ(), "GOWORK=off")
+	}
+	out, err := cmd.CombinedOutput()
+	rec.Output = strings.TrimSpace(string(out))
+	if err != nil {
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			rec.ExitCode = exitErr.ExitCode()
+		} else {
+			rec.ExitCode = 1
+		}
+		if rec.Output == "" {
+			rec.Output = err.Error()
+		}
+		return
+	}
+	rec.Success = true
+	rec.ExitCode = 0
+}
+
+func (e *Executor) execCheckEnv(ctx context.Context, rec *ToolExecutionRecord, params map[string]any) {
+	stacks := strSliceParam(params, "required_stacks")
+	rec.GuardDecision = string(security.DecisionAllow)
+	rec.Summary = fmt.Sprintf("Verificó entorno local (%s)", strings.Join(stacks, ", "))
+	if len(stacks) == 0 {
+		rec.Summary = "Verificó entorno local del equipo"
+	}
+	rep := envcheck.RunPreflightWithProbe(ctx, stacks, e.EnvProbe)
+	rec.Success = true
+	rec.Output = rep.FormatMarkdown()
+}
+
+func (e *Executor) execAskUser(rec *ToolExecutionRecord, params map[string]any) {
+	q := strParam(params, "question")
+	opts := strSliceParam(params, "options")
+	rec.GuardDecision = string(security.DecisionAllow)
+	rec.NeedsUserInput = true
+	rec.Question = q
+	rec.QuestionOpts = opts
+	rec.Success = true
+	rec.Summary = fmt.Sprintf("Solicitó aclaración al usuario: %s", q)
+	rec.Output = q
+}
+
+func (e *Executor) execHandoff(rec *ToolExecutionRecord, params map[string]any) {
+	target := strParam(params, "target_agent")
+	reason := strParam(params, "reason")
+	rec.GuardDecision = string(security.DecisionAllow)
+	rec.HandoffTarget = target
+	rec.HandoffReason = reason
+	rec.Success = true
+	rec.Summary = fmt.Sprintf("Transfirió tarea a %s: %s", target, reason)
+	rec.Output = reason
+}
+
+func (e *Executor) execCompleteTask(rec *ToolExecutionRecord, params map[string]any) {
+	summary := strParam(params, "summary")
+	rec.GuardDecision = string(security.DecisionAllow)
+	rec.Completed = true
+	rec.Success = true
+	rec.Summary = "Marcó tarea como lista para autoverificación"
+	rec.Output = summary
+}
+
+func strParam(m map[string]any, key string) string {
+	if m == nil {
+		return ""
+	}
+	v, ok := m[key]
+	if !ok || v == nil {
+		return ""
+	}
+	return fmt.Sprint(v)
+}
+
+func strSliceParam(m map[string]any, key string) []string {
+	if m == nil {
+		return nil
+	}
+	raw, ok := m[key]
+	if !ok || raw == nil {
+		return nil
+	}
+	switch v := raw.(type) {
+	case []string:
+		return v
+	case []any:
+		out := make([]string, 0, len(v))
+		for _, item := range v {
+			if s := strings.TrimSpace(fmt.Sprint(item)); s != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	case string:
+		if strings.TrimSpace(v) == "" {
+			return nil
+		}
+		return []string{strings.TrimSpace(v)}
+	default:
+		return nil
+	}
+}
+
+func displayRel(root, target string) string {
+	rel, err := filepath.Rel(root, target)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return target
+	}
+	return filepath.ToSlash(rel)
+}
