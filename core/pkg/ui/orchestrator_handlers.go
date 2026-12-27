@@ -132,6 +132,7 @@ func (s *Server) handleOrchestrate(w http.ResponseWriter, r *http.Request) {
 			if len(s.toolLog) > 200 {
 				s.toolLog = s.toolLog[len(s.toolLog)-200:]
 			}
+			s.saveToolLogLocked()
 			s.mu.Unlock()
 			s.broadcast("tool.executed", map[string]any{
 				"stage":          stageName,
@@ -227,6 +228,7 @@ func (s *Server) startOrchestratorForRequest(ctx context.Context, req runtime.Or
 			if len(s.toolLog) > 200 {
 				s.toolLog = s.toolLog[len(s.toolLog)-200:]
 			}
+			s.saveToolLogLocked()
 			s.mu.Unlock()
 			s.broadcast("tool.executed", map[string]any{
 				"stage":          stageName,
@@ -353,6 +355,7 @@ func (s *Server) handleOrchestrateResume(w http.ResponseWriter, r *http.Request)
 			if len(s.toolLog) > 200 {
 				s.toolLog = s.toolLog[len(s.toolLog)-200:]
 			}
+			s.saveToolLogLocked()
 			s.mu.Unlock()
 			s.broadcast("tool.executed", map[string]any{
 				"stage":          stageName,
@@ -470,6 +473,7 @@ func (s *Server) syncPlanToReportLocked(plan *runtime.OrchestratorPlan) {
 	}
 	s.lastReport = rep
 	s.saveActivePlanLocked(plan)
+	s.saveToolLogLocked()
 }
 
 func (s *Server) saveActivePlanLocked(plan *runtime.OrchestratorPlan) {
@@ -482,13 +486,38 @@ func (s *Server) saveActivePlanLocked(plan *runtime.OrchestratorPlan) {
 	}
 }
 
+func (s *Server) saveToolLogLocked() {
+	if s.artifactsDir == "" {
+		return
+	}
+	_ = os.MkdirAll(s.artifactsDir, 0o755)
+	if raw, err := json.MarshalIndent(s.toolLog, "", "  "); err == nil {
+		_ = os.WriteFile(filepath.Join(s.artifactsDir, "tool-log.json"), raw, 0o644)
+	}
+}
+
+func stripUTF8BOM(b []byte) []byte {
+	if len(b) >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF {
+		return b[3:]
+	}
+	return b
+}
+
 func (s *Server) loadExistingPlan() {
+	if raw, err := os.ReadFile(filepath.Join(s.artifactsDir, "tool-log.json")); err == nil {
+		var logs []tools.ToolExecutionRecord
+		if json.Unmarshal(stripUTF8BOM(raw), &logs) == nil {
+			s.mu.Lock()
+			s.toolLog = logs
+			s.mu.Unlock()
+		}
+	}
 	raw, err := os.ReadFile(filepath.Join(s.artifactsDir, "orchestrator-plan.json"))
 	if err != nil {
 		return
 	}
 	var plan runtime.OrchestratorPlan
-	if json.Unmarshal(raw, &plan) == nil && len(plan.Steps) > 0 {
+	if json.Unmarshal(stripUTF8BOM(raw), &plan) == nil && len(plan.Steps) > 0 {
 		s.mu.Lock()
 		s.activePlan = &plan
 		s.lastPreflight = plan.Preflight
