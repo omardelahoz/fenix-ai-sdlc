@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/agents"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/brownfield"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/codegen"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/contracts"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/ir"
@@ -16,14 +17,17 @@ import (
 
 // CodeGenOptions configures real source code generation from an FDL specification.
 type CodeGenOptions struct {
-	FDLPath       string
-	OutDir        string // Artifact output directory (default: _fenix/artifacts)
-	TargetDir     string // Target directory for generated source code (default: _fenix/generated/<product>)
-	Provider      contracts.AIProvider
-	Agent         *agents.AgentSpec
-	Apply         bool   // When false, only computes a dry-run preview without writing source files
-	RepairError   string // Optional compiler/test failure output for bounded self-healing
-	RepairAttempt int    // 1-indexed self-healing attempt number
+	FDLPath            string
+	OutDir             string // Artifact output directory (default: _fenix/artifacts)
+	TargetDir          string // Target directory for generated source code (default: _fenix/generated/<product>)
+	Provider           contracts.AIProvider
+	Agent              *agents.AgentSpec
+	Apply              bool   // When false, only computes a dry-run preview without writing source files
+	RepairError        string // Optional compiler/test failure output for bounded self-healing
+	RepairAttempt      int    // 1-indexed self-healing attempt number
+	RepoContext        string // Optional brownfield repository summary injected into the prompt
+	UseBrownfieldPatch bool   // When true and Apply=true, isolates edits onto a fenix/<branch> Git branch
+	BrownfieldBranch   string // Optional branch slug for brownfield patch mode
 }
 
 // CodeGenResult summarizes a code generation run.
@@ -33,6 +37,8 @@ type CodeGenResult struct {
 	Artifact     *ir.EngineeringArtifact
 	ArtifactPath string
 	TargetDir    string
+	BranchName   string
+	DiffStat     string
 	Changes      []codegen.FileChange
 	Applied      bool
 	Handle       *contracts.ExecutionHandle
@@ -116,6 +122,9 @@ Rules:
 		}
 
 		userPayload := normalizedIR
+		if strings.TrimSpace(opts.RepoContext) != "" {
+			userPayload = strings.TrimSpace(opts.RepoContext) + "\n\n### Specification (EngineeringIR)\n" + userPayload
+		}
 		if strings.TrimSpace(opts.RepairError) != "" {
 			userPayload += fmt.Sprintf("\n\n### Automated Build / Test Failure to Fix (Self-Healing Attempt %d)\nFix the root cause of the following real build/test failure without weakening tests or removing assertions, and return the complete corrected CodeBundle JSON:\n%s\n", opts.RepairAttempt, strings.TrimSpace(opts.RepairError))
 		}
@@ -157,7 +166,21 @@ Rules:
 	}
 
 	var changes []codegen.FileChange
-	if opts.Apply {
+	var branchName, diffStat string
+	if opts.UseBrownfieldPatch {
+		patchRes, pErr := brownfield.ApplyChangesOnBranch(ctx, brownfield.PatchOptions{
+			RepoDir:    targetDir,
+			BranchSlug: opts.BrownfieldBranch,
+			Bundle:     bundle,
+			Apply:      opts.Apply,
+		})
+		if pErr != nil {
+			return nil, pErr
+		}
+		changes = patchRes.Changes
+		branchName = patchRes.BranchName
+		diffStat = patchRes.DiffStat
+	} else if opts.Apply {
 		changes, err = codegen.ApplyBundle(targetDir, bundle)
 	} else {
 		changes, err = codegen.WritePlan(targetDir, bundle)
@@ -172,6 +195,8 @@ Rules:
 		Artifact:     art,
 		ArtifactPath: artPath,
 		TargetDir:    targetDir,
+		BranchName:   branchName,
+		DiffStat:     diffStat,
 		Changes:      changes,
 		Applied:      opts.Apply,
 		Handle:       handle,
