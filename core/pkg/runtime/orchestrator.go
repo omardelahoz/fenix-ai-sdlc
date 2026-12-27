@@ -1,0 +1,370 @@
+package runtime
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/agents"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/brownfield"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/contracts"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/envcheck"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/security"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/tools"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/validators"
+)
+
+// OrchestrateRequest describes a Greenfield or Brownfield goal handed to the Dynamic Orchestrator.
+type OrchestrateRequest struct {
+	ProjectName     string   `json:"project_name"`
+	ProjectRoot     string   `json:"project_root"`
+	RequestType     string   `json:"request_type"` // feature, bug, improvement, refactor, greenfield
+	Title           string   `json:"title"`
+	Description     string   `json:"description"`
+	RequestedStacks []string `json:"requested_stacks,omitempty"`
+	CreateGitBranch bool     `json:"create_git_branch,omitempty"`
+}
+
+// OrchestratorPlanStep represents one dynamically scheduled specialist agent in the adaptive plan.
+type OrchestratorPlanStep struct {
+	Order             int              `json:"order"`
+	StageName         string           `json:"stage_name"`
+	AgentID           string           `json:"agent_id"`
+	AgentName         string           `json:"agent_name"`
+	Goal              string           `json:"goal"`
+	RequiresHumanGate bool             `json:"requires_human_gate,omitempty"`
+	Status            string           `json:"status"` // Pending, Running, Completed, AwaitingUser, AwaitingGate, HandedOff, Failed
+	LoopResult        *AgentLoopResult `json:"loop_result,omitempty"`
+}
+
+// OrchestratorPlan is the adaptive, non-template execution plan synthesized for a project & request.
+type OrchestratorPlan struct {
+	ProjectName     string                   `json:"project_name"`
+	ProjectRoot     string                   `json:"project_root"`
+	IsBrownfield    bool                     `json:"is_brownfield"`
+	WorkingBranch   string                   `json:"working_branch,omitempty"`
+	DetectedStacks  []string                 `json:"detected_stacks,omitempty"`
+	RequestedStacks []string                 `json:"requested_stacks,omitempty"`
+	Preflight       *envcheck.PreflightReport `json:"preflight"`
+	Steps           []OrchestratorPlanStep   `json:"steps"`
+	ActiveStepIdx   int                      `json:"active_step_idx"`
+	Status          string                   `json:"status"`
+}
+
+// DynamicOrchestrator replaces static workflow templates with an adaptive, self-verifying SDLC planner (ADR-0023).
+type DynamicOrchestrator struct {
+	SystemAgentsDir string
+	Provider        contracts.AIProvider
+	Policy          security.PermissionPolicy
+	EnvProbe        envcheck.ProbeFunc
+	MaxStepsPerRun  int
+	OnToolStep      func(stageName string, rec tools.ToolExecutionRecord)
+}
+
+// SynthesizePlan inspects the repo (Greenfield vs Brownfield), local environment, and active agents
+// to build a tailored execution plan with only the required specialists.
+func (o *DynamicOrchestrator) SynthesizePlan(ctx context.Context, req OrchestrateRequest) (*OrchestratorPlan, error) {
+	if strings.TrimSpace(req.ProjectRoot) == "" {
+		return nil, fmt.Errorf("project_root is required")
+	}
+	absRoot, err := filepath.Abs(filepath.Clean(req.ProjectRoot))
+	if err != nil {
+		return nil, err
+	}
+
+	repoCtx, _ := brownfield.ScanRepository(absRoot)
+	isBF := repoCtx != nil && repoCtx.IsBrownfield
+	var detectedStacks []string
+	if repoCtx != nil {
+		detectedStacks = repoCtx.Stacks
+	}
+
+	combinedStacks := append([]string{}, detectedStacks...)
+	combinedStacks = append(combinedStacks, req.RequestedStacks...)
+	if req.Description != "" {
+		combinedStacks = append(combinedStacks, req.Description)
+	}
+	preflight := envcheck.RunPreflightWithProbe(ctx, combinedStacks, o.EnvProbe)
+
+	projAgentsDir := filepath.Join(absRoot, ".fenix", "agents")
+	allAgents, _ := agents.LoadLayeredAgents(o.SystemAgentsDir, projAgentsDir)
+	enabledAgents := filterEnabledAgents(allAgents)
+
+	plan := &OrchestratorPlan{
+		ProjectName:     req.ProjectName,
+		ProjectRoot:     absRoot,
+		IsBrownfield:    isBF,
+		DetectedStacks:  detectedStacks,
+		RequestedStacks: req.RequestedStacks,
+		Preflight:       preflight,
+		Status:          "Planned",
+	}
+
+	if isBF && req.CreateGitBranch && repoCtx != nil && repoCtx.IsGitRepo {
+		slug := strings.ToLower(strings.TrimSpace(req.Title))
+		slug = strings.Map(func(r rune) rune {
+			if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+				return r
+			}
+			return '-'
+		}, slug)
+		slug = strings.Trim(slug, "-")
+		if slug == "" {
+			slug = "update"
+		}
+		plan.WorkingBranch = "feat/" + slug
+	}
+
+	lowDesc := strings.ToLower(req.Title + " " + req.Description + " " + strings.Join(req.RequestedStacks, " "))
+	isBugOrRefactor := strings.EqualFold(req.RequestType, "bug") || strings.EqualFold(req.RequestType, "refactor")
+
+	addStep := func(stageName, preferredAgentOrRole, goal string, gate bool) {
+		ag := matchEnabledAgent(enabledAgents, preferredAgentOrRole)
+		if ag == nil {
+			return
+		}
+		plan.Steps = append(plan.Steps, OrchestratorPlanStep{
+			Order:             len(plan.Steps) + 1,
+			StageName:         stageName,
+			AgentID:           ag.ID,
+			AgentName:         ag.Name,
+			Goal:              goal,
+			RequiresHumanGate: gate,
+			Status:            "Pending",
+		})
+	}
+
+	if isBF && isBugOrRefactor {
+		// Brownfield targeted cycle: skip full greenfield discovery, focus on impact -> fix -> QA -> review -> delivery
+		addStep("Analysis", "solution-architect", fmt.Sprintf("Inspect existing repository and identify exact files to modify for: %s", req.Title), false)
+		addStep("Implementation", "backend-developer", fmt.Sprintf("Implement the requested change in the existing stack (%s) and add regression tests.", strings.Join(detectedStacks, ", ")), false)
+		if needsFrontendOrUI(lowDesc, detectedStacks) {
+			addStep("Frontend", "frontend-developer", "Update UI components and frontend tests matching the existing project stack.", false)
+		}
+		addStep("Testing", "qa-engineer", "Run the repository's real test suite and verify zero regressions.", false)
+		addStep("Review", "code-reviewer", "Audit git diff, security policies, and code quality.", true)
+		addStep("Deployment", "devops-engineer", "Verify build packaging and prepare PR summary.", false)
+	} else {
+		// Full adaptive SDLC cycle (Greenfield or major Brownfield feature)
+		addStep("Discovery", "product-analyst", fmt.Sprintf("Analyze product vision, target users, and open gaps for %s. Ask the user via ask_user if tech stack or scope is ambiguous.", req.ProjectName), false)
+		addStep("Requirements", "product-analyst", fmt.Sprintf("Define Epics, User Stories, and testable acceptance criteria for: %s", req.Title), false)
+		addStep("Architecture", "solution-architect", "Design the system architecture, APIs, and data boundaries strictly honoring the user's chosen stack and host Environment Preflight.", true)
+
+		if needsDatabase(lowDesc, !isBF) {
+			addStep("Database", "database-expert", "Design and write real schema/migrations and database configuration honoring the chosen DB engine.", false)
+		}
+		if needsFrontendOrUI(lowDesc, detectedStacks) || !isBF {
+			addStep("UIUX", "ui-ux-designer", "Design screens, flows, and accessible UI specifications for the target platform (Web/Mobile/Desktop).", false)
+		}
+
+		addStep("Backend", "backend-developer", "Implement real backend modules, endpoints, and unit tests in the approved stack inside the project directory.", false)
+
+		if needsMobile(lowDesc) {
+			if mob := matchEnabledAgent(enabledAgents, "mobile"); mob != nil {
+				addStep("Mobile", mob.ID, "Implement the mobile application screens, state, and tests in the approved mobile stack.", false)
+			} else {
+				addStep("Frontend", "frontend-developer", "Implement the client/mobile interface and tests in the approved stack.", false)
+			}
+		} else if needsFrontendOrUI(lowDesc, detectedStacks) || !isBF {
+			addStep("Frontend", "frontend-developer", "Implement the frontend application and UI tests in the approved stack.", false)
+		}
+
+		addStep("Testing", "qa-engineer", "Run real build and automated test suites via run_command; verify coverage and report or hand off any failures.", false)
+		addStep("Review", "code-reviewer", "Audit security, clean code, SOLID, and real test evidence across all modified files.", true)
+		addStep("Deployment", "devops-engineer", "Prepare build/container configuration, release notes, and PR readiness.", false)
+	}
+
+	return plan, nil
+}
+
+// ExecuteStep runs (or resumes with userAnswer) the specialist agent at plan.Steps[stepIdx].
+func (o *DynamicOrchestrator) ExecuteStep(ctx context.Context, plan *OrchestratorPlan, stepIdx int, userAnswer string) (*AgentLoopResult, error) {
+	if plan == nil || stepIdx < 0 || stepIdx >= len(plan.Steps) {
+		return nil, fmt.Errorf("invalid step index %d", stepIdx)
+	}
+	step := &plan.Steps[stepIdx]
+	plan.ActiveStepIdx = stepIdx
+	step.Status = "Running"
+	plan.Status = "Running"
+
+	projAgentsDir := filepath.Join(plan.ProjectRoot, ".fenix", "agents")
+	allAgents, _ := agents.LoadLayeredAgents(o.SystemAgentsDir, projAgentsDir)
+	ag := matchEnabledAgent(filterEnabledAgents(allAgents), step.AgentID)
+	if ag == nil {
+		step.Status = "Failed"
+		return nil, fmt.Errorf("agent %q is not available or is disabled", step.AgentID)
+	}
+
+	policy := o.Policy
+	if policy.DeleteInProject == "" {
+		policy = security.DefaultPermissionPolicy()
+	}
+	exec, err := tools.NewExecutor(plan.ProjectRoot, ag.ID, policy)
+	if err != nil {
+		step.Status = "Failed"
+		return nil, err
+	}
+	exec.EnvProbe = o.EnvProbe
+
+	var history []contracts.Message
+	if step.LoopResult != nil && len(step.LoopResult.History) > 0 {
+		history = append(history, step.LoopResult.History...)
+		if strings.TrimSpace(userAnswer) != "" {
+			history = append(history, contracts.Message{
+				Role:    "user",
+				Content: fmt.Sprintf("User answered your question: %s\nContinue your task using this decision.", userAnswer),
+			})
+		}
+	}
+
+	ctxMD := buildPlanContextMarkdown(plan, stepIdx)
+	maxSteps := o.MaxStepsPerRun
+	if maxSteps <= 0 {
+		maxSteps = 12
+	}
+
+	var verifier AgentVerifier
+	if step.StageName == "Testing" || step.StageName == "Backend" || step.StageName == "Frontend" || step.StageName == "Implementation" {
+		verifier = func(vctx context.Context, _ *AgentLoopResult) []validators.ValidationEvidence {
+			var evs []validators.ValidationEvidence
+			if step.StageName == "Testing" {
+				autoVal := &validators.AutoTestSuiteValidator{}
+				evs = append(evs, autoVal.Run(vctx, validators.ValidationContext{
+					WorkDir:         plan.ProjectRoot,
+					StageName:       step.StageName,
+					CompileRequired: true,
+				}))
+			}
+			return evs
+		}
+	}
+
+	res := RunAgentLoop(ctx, AgentLoopConfig{
+		Agent:            ag,
+		Provider:         o.Provider,
+		Executor:         exec,
+		ProjectRoot:      plan.ProjectRoot,
+		Goal:             step.Goal,
+		ContextMarkdown:  ctxMD,
+		MaxSteps:         maxSteps,
+		MaxVerifyRetries: 2,
+		Verifier:         verifier,
+		History:          history,
+		OnStep: func(rec tools.ToolExecutionRecord) {
+			if o.OnToolStep != nil {
+				o.OnToolStep(step.StageName, rec)
+			}
+		},
+	})
+
+	step.LoopResult = res
+	switch res.Status {
+	case AgentStatusCompleted:
+		if step.RequiresHumanGate {
+			step.Status = "AwaitingGate"
+			plan.Status = "AwaitingGate"
+		} else {
+			step.Status = "Completed"
+		}
+	case AgentStatusAwaitingUser:
+		step.Status = "AwaitingUser"
+		plan.Status = "AwaitingUser"
+	case AgentStatusAwaitingApproval:
+		step.Status = "AwaitingApproval"
+		plan.Status = "AwaitingApproval"
+	case AgentStatusHandedOff:
+		step.Status = "HandedOff"
+		// Rewind ActiveStepIdx if the handoff target exists earlier/elsewhere in the plan.
+		for i := range plan.Steps {
+			if strings.EqualFold(plan.Steps[i].AgentID, res.HandoffTarget) || strings.EqualFold(plan.Steps[i].StageName, res.HandoffTarget) {
+				plan.Steps[i].Goal += fmt.Sprintf("\n\n[Handoff from %s]: %s", step.AgentID, res.HandoffReason)
+				plan.Steps[i].Status = "Pending"
+				plan.Steps[i].LoopResult = nil
+				plan.ActiveStepIdx = i
+				break
+			}
+		}
+	default:
+		step.Status = "Failed"
+		plan.Status = "Failed"
+	}
+
+	return res, nil
+}
+
+func buildPlanContextMarkdown(plan *OrchestratorPlan, currentIdx int) string {
+	var b strings.Builder
+	b.WriteString(fmt.Sprintf("- Project: **%s** (`%s`)\n", plan.ProjectName, plan.ProjectRoot))
+	if plan.IsBrownfield {
+		b.WriteString(fmt.Sprintf("- Mode: **Brownfield** (existing stacks: %s; branch: `%s`)\n", strings.Join(plan.DetectedStacks, ", "), plan.WorkingBranch))
+	} else {
+		b.WriteString("- Mode: **Greenfield** (new project)\n")
+	}
+	if len(plan.RequestedStacks) > 0 {
+		b.WriteString(fmt.Sprintf("- Requested Stack: %s\n", strings.Join(plan.RequestedStacks, ", ")))
+	}
+	if plan.Preflight != nil {
+		b.WriteString("\n" + plan.Preflight.FormatMarkdown() + "\n")
+	}
+	if currentIdx > 0 {
+		b.WriteString("\n### Completed Previous Steps\n")
+		for i := 0; i < currentIdx; i++ {
+			prev := plan.Steps[i]
+			if prev.LoopResult != nil && prev.LoopResult.Summary != "" {
+				b.WriteString(fmt.Sprintf("- **%s (%s)**: %s\n", prev.StageName, prev.AgentID, prev.LoopResult.Summary))
+			}
+		}
+	}
+	return b.String()
+}
+
+func filterEnabledAgents(list []*agents.AgentSpec) []*agents.AgentSpec {
+	var out []*agents.AgentSpec
+	for _, a := range list {
+		if a != nil && !a.Disabled {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func matchEnabledAgent(enabled []*agents.AgentSpec, preferred string) *agents.AgentSpec {
+	if ag := agents.ResolveForProcessor(enabled, preferred); ag != nil {
+		return ag
+	}
+	low := strings.ToLower(strings.TrimSpace(preferred))
+	for _, a := range enabled {
+		if strings.EqualFold(a.ID, low) || strings.EqualFold(a.Role, low) || strings.Contains(strings.ToLower(a.ID), low) {
+			return a
+		}
+	}
+	return nil
+}
+
+func needsDatabase(lowDesc string, defaultTrue bool) bool {
+	if strings.Contains(lowDesc, "sin base de datos") || strings.Contains(lowDesc, "stateless") {
+		return false
+	}
+	if strings.Contains(lowDesc, "postgres") || strings.Contains(lowDesc, "sql") || strings.Contains(lowDesc, "mongo") || strings.Contains(lowDesc, "base de datos") || strings.Contains(lowDesc, "database") {
+		return true
+	}
+	return defaultTrue
+}
+
+func needsFrontendOrUI(lowDesc string, detectedStacks []string) bool {
+	if strings.Contains(lowDesc, "solo api") || strings.Contains(lowDesc, "cli only") || strings.Contains(lowDesc, "headless") {
+		return false
+	}
+	for _, s := range detectedStacks {
+		ls := strings.ToLower(s)
+		if strings.Contains(ls, "react") || strings.Contains(ls, "angular") || strings.Contains(ls, "next") || strings.Contains(ls, "vue") || strings.Contains(ls, "flutter") {
+			return true
+		}
+	}
+	return strings.Contains(lowDesc, "web") || strings.Contains(lowDesc, "frontend") || strings.Contains(lowDesc, "pantalla") || strings.Contains(lowDesc, "ui") || strings.Contains(lowDesc, "app")
+}
+
+func needsMobile(lowDesc string) bool {
+	return strings.Contains(lowDesc, "mobile") || strings.Contains(lowDesc, "móvil") || strings.Contains(lowDesc, "movil") || strings.Contains(lowDesc, "flutter") || strings.Contains(lowDesc, "react native") || strings.Contains(lowDesc, "maui") || strings.Contains(lowDesc, "android") || strings.Contains(lowDesc, "ios")
+}
