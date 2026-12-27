@@ -1137,9 +1137,11 @@
             </div>
             <p style="margin:0 0 10px;font-size:0.88rem;color:#fff">${esc(lr.pending_question)}</p>
             ${(lr.pending_options || []).length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${lr.pending_options.map(o => `<button type="button" class="secondary" style="padding:5px 10px;font-size:0.78rem" onclick="document.getElementById('orchAnswerInput').value='${esc(o)}'">${esc(o)}</button>`).join('')}</div>` : ''}
-            <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <input type="text" id="orchAnswerInput" placeholder="Escribe tu respuesta o selecciona una opción arriba..." style="flex:1;min-width:240px" />
-              <button onclick="resumeOrchestrator('answer')">Responder y continuar</button>
+            <div style="display:flex;flex-direction:column;gap:8px">
+              <textarea id="orchAnswerInput" rows="5" style="width:100%;min-height:110px;resize:vertical;font-family:inherit;line-height:1.5" placeholder="Escribe tu respuesta detallada (soporta varias líneas y Markdown) o selecciona una opción arriba..."></textarea>
+              <div style="display:flex;justify-content:flex-end">
+                <button onclick="resumeOrchestrator('answer')">Responder y continuar</button>
+              </div>
             </div>
           `;
         }
@@ -1534,7 +1536,7 @@
           ${(q.options || []).length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${q.options.map(opt =>
             `<button type="button" class="secondary" style="padding:5px 10px;font-size:0.76rem" onclick="pickClarOption('${esc(q.id)}', '${esc(opt)}')">${esc(opt)}</button>`
           ).join('')}</div>` : ''}
-          <input type="text" id="clar-ans-${esc(q.id)}" placeholder="Elige una opción arriba o escribe tu respuesta..." />
+          <textarea id="clar-ans-${esc(q.id)}" rows="3" style="width:100%;min-height:76px;resize:vertical;font-family:inherit;line-height:1.5" placeholder="Elige una opción arriba o escribe tu respuesta detallada (multilínea)..."></textarea>
         </div>
       `).join('');
     }
