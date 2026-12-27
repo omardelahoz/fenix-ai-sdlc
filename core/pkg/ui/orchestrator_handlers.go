@@ -126,7 +126,7 @@ func (s *Server) handleOrchestrate(w http.ResponseWriter, r *http.Request) {
 		Provider:        prov,
 		Policy:          s.loadProjectPermissions(activeProjID),
 		Board:           s.resolveProjectBoard(activeProjID),
-		MaxStepsPerRun:  12,
+		MaxStepsPerRun:  100,
 		OnToolStep: func(stageName string, rec tools.ToolExecutionRecord) {
 			s.mu.Lock()
 			s.toolLog = append(s.toolLog, rec)
@@ -222,7 +222,7 @@ func (s *Server) startOrchestratorForRequest(ctx context.Context, req runtime.Or
 		Provider:        prov,
 		Policy:          s.loadProjectPermissions(activeProjID),
 		Board:           s.resolveProjectBoard(activeProjID),
-		MaxStepsPerRun:  12,
+		MaxStepsPerRun:  100,
 		OnToolStep: func(stageName string, rec tools.ToolExecutionRecord) {
 			s.mu.Lock()
 			s.toolLog = append(s.toolLog, rec)
@@ -382,7 +382,7 @@ func (s *Server) handleOrchestrateResume(w http.ResponseWriter, r *http.Request)
 		Provider:        prov,
 		Policy:          s.loadProjectPermissions(activeProjID),
 		Board:           s.resolveProjectBoard(activeProjID),
-		MaxStepsPerRun:  12,
+		MaxStepsPerRun:  100,
 		OnToolStep: func(stageName string, rec tools.ToolExecutionRecord) {
 			s.mu.Lock()
 			s.toolLog = append(s.toolLog, rec)
