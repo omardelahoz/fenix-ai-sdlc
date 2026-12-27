@@ -15,6 +15,7 @@ import (
 
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/agents"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/brownfield"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/clarification"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/config"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/contracts"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/host"
@@ -46,11 +47,12 @@ type Server struct {
 	resolveProv  ProviderResolver
 	db           *storage.Store
 
-	mu              sync.RWMutex
-	activeProjectID string
-	lastReport      *runtime.WorkflowRunReport
-	lastCodeGen     *runtime.CodeGenResult
-	running         bool
+	mu                   sync.RWMutex
+	activeProjectID      string
+	lastReport           *runtime.WorkflowRunReport
+	lastCodeGen          *runtime.CodeGenResult
+	pendingClarification *clarification.Session
+	running              bool
 	runStartedAt    time.Time
 	activeStage     string
 	activeProc      string
@@ -107,6 +109,9 @@ func NewServer(workspaceDir, agentsDir, artifactsDir string, resolver ProviderRe
 	}
 
 	s.loadExistingReport()
+	if pend, err := clarification.LoadPending(filepath.Dir(s.artifactsDir)); err == nil {
+		s.pendingClarification = pend
+	}
 	return s
 }
 
@@ -137,6 +142,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/agents/toggle", s.handleAgentToggle)
 	mux.HandleFunc("/api/policies", s.handlePolicies)
 	mux.HandleFunc("/api/requests", s.handleRequests)
+	mux.HandleFunc("/api/clarifications/answer", s.handleClarificationAnswer)
 	mux.HandleFunc("/api/history", s.handleHistory)
 	mux.HandleFunc("/api/config", s.handleConfig)
 
@@ -288,6 +294,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	activeProjID := s.activeProjectID
 	rep := s.lastReport
 	codeGen := s.lastCodeGen
+	pendingClar := s.pendingClarification
 	running := s.running
 	runStartedAt := s.runStartedAt
 	activeStage := s.activeStage
@@ -403,9 +410,10 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 			"pending_approvals":    pendingApprovals,
 			"completed_deliveries": completedDeliveries,
 		},
-		"last_report":  rep,
-		"last_codegen": codeGen,
-		"feed":         feedCopy,
+		"last_report":           rep,
+		"last_codegen":          codeGen,
+		"pending_clarification": pendingClar,
+		"feed":                  feedCopy,
 		"artifacts":    s.listArtifacts(),
 	})
 }
@@ -768,9 +776,15 @@ func (s *Server) switchActiveProject(proj *storage.Project) {
 	s.artifactsDir = filepath.Join(proj.RootPath, "_fenix", "artifacts")
 	s.lastReport = nil
 	s.lastCodeGen = nil
+	s.pendingClarification = nil
 	s.mu.Unlock()
 
 	s.loadExistingReport()
+	if pend, err := clarification.LoadPending(filepath.Dir(s.artifactsDir)); err == nil {
+		s.mu.Lock()
+		s.pendingClarification = pend
+		s.mu.Unlock()
+	}
 	s.broadcast("project.switched", map[string]any{
 		"id":   proj.ID,
 		"name": proj.Name,
@@ -1075,13 +1089,14 @@ func (s *Server) handleRequests(w http.ResponseWriter, r *http.Request) {
 
 	case http.MethodPost:
 		var body struct {
-			FDLPath     string `json:"fdl_path"`
-			Type        string `json:"type"`
-			Title       string `json:"title"`
-			Description string `json:"description"`
-			Priority    string `json:"priority"`
-			Provider    string `json:"provider"`
-			AutoApprove *bool  `json:"auto_approve"`
+			FDLPath           string `json:"fdl_path"`
+			Type              string `json:"type"`
+			Title             string `json:"title"`
+			Description       string `json:"description"`
+			Priority          string `json:"priority"`
+			Provider          string `json:"provider"`
+			AutoApprove       *bool  `json:"auto_approve"`
+			SkipClarification bool   `json:"skip_clarification"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -1163,6 +1178,46 @@ func (s *Server) handleRequests(w http.ResponseWriter, r *http.Request) {
 			_ = s.db.CreateRequest(reqItem)
 		}
 		s.activeRequestID = reqItem.ID
+
+		// Check if clarification is needed before starting the pipeline (ADR-0017).
+		if !body.SkipClarification {
+			repoCtx, _ := brownfield.ScanRepository(wsDir)
+			isBF := repoCtx != nil && repoCtx.IsBrownfield
+			var stacks []string
+			if repoCtx != nil {
+				stacks = repoCtx.Stacks
+			}
+			if clarSess, needed := clarification.AssessRequest(clarification.AssessInput{
+				RequestID:    reqItem.ID,
+				ProjectName:  projName,
+				FDLPath:      body.FDLPath,
+				EventName:    eventName,
+				Title:        reqItem.Title,
+				Description:  reqItem.Description,
+				IsBrownfield: isBF,
+				KnownStacks:  stacks,
+			}); needed {
+				reqItem.Status = "awaiting_clarification"
+				if s.db != nil {
+					_ = s.db.UpdateRequestStatus(reqItem.ID, "awaiting_clarification")
+				}
+				_ = clarification.SavePending(filepath.Dir(s.artifactsDir), clarSess)
+				s.pendingClarification = clarSess
+				s.mu.Unlock()
+
+				s.broadcast("clarification.requested", map[string]any{
+					"request_id": reqItem.ID,
+					"questions":  len(clarSess.Questions),
+				})
+				writeJSON(w, http.StatusAccepted, map[string]any{
+					"status":        "awaiting_clarification",
+					"request":       reqItem,
+					"clarification": clarSess,
+				})
+				return
+			}
+		}
+
 		s.running = true
 		s.runStartedAt = now
 		s.lastReport = &runtime.WorkflowRunReport{
@@ -1203,6 +1258,88 @@ func (s *Server) handleRequests(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+func (s *Server) handleClarificationAnswer(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		Answers map[string]string `json:"answers"`
+		Skip    bool              `json:"skip"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+
+	s.mu.Lock()
+	sess := s.pendingClarification
+	if sess == nil {
+		s.mu.Unlock()
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "no pending clarification session"})
+		return
+	}
+	if s.running {
+		s.mu.Unlock()
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "a pipeline execution is already running"})
+		return
+	}
+	wsDir := s.workspaceDir
+	artDir := s.artifactsDir
+	provName := s.defaultProvider
+	useAutoApprove := s.autoApprove
+	s.pendingClarification = nil
+	s.running = true
+	s.runStartedAt = time.Now().UTC()
+	s.lastReport = &runtime.WorkflowRunReport{
+		Status: "Running",
+		Stages: []runtime.StageExecutionRecord{},
+	}
+	s.mu.Unlock()
+
+	if body.Answers == nil {
+		body.Answers = map[string]string{}
+	}
+	md, _ := clarification.ResolveAnswers(filepath.Dir(artDir), sess, body.Answers)
+	if md != "" {
+		_ = os.MkdirAll(artDir, 0o755)
+		_ = os.WriteFile(filepath.Join(artDir, "clarification-decisions.md"), []byte(md), 0o644)
+	}
+	if s.db != nil && sess.RequestID != "" {
+		_ = s.db.UpdateRequestStatus(sess.RequestID, "running")
+	}
+
+	s.broadcast("clarification.answered", map[string]any{
+		"request_id": sess.RequestID,
+		"skipped":    body.Skip,
+	})
+
+	prov, err := s.resolveProv(provName, "")
+	if err != nil {
+		s.mu.Lock()
+		s.running = false
+		s.mu.Unlock()
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	ch, err := host.NewCompilerHost(wsDir)
+	if err != nil {
+		s.mu.Lock()
+		s.running = false
+		s.mu.Unlock()
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+
+	gateHandler := runtime.SuspendOnGateHandler
+	if useAutoApprove {
+		gateHandler = runtime.AutoApproveGateHandler
+	}
+	s.runPipelineInBackground(ch, sess.EventName, sess.FDLPath, prov, gateHandler, sess.RequestID)
+
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"status":     "started",
+		"request_id": sess.RequestID,
+	})
 }
 
 func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {

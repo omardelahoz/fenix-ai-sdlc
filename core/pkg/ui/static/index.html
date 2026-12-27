@@ -330,6 +330,19 @@
             </div>
           </div>
 
+          <div id="clarificationCard" class="card" style="display:none;border-color:var(--blue);background:rgba(56,189,248,0.06)">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap">
+              <h2 style="margin:0;color:var(--blue)">💬 Antes de iniciar, Fénix necesita aclarar algunos detalles</h2>
+              <span id="clarCountBadge" class="badge blue">0 preguntas</span>
+            </div>
+            <p style="font-size:0.84rem;color:var(--muted);margin:0 0 14px">Tus respuestas se guardarán como documento de decisiones (<code>answered.md</code>) para que Arquitectura, UI/UX y Desarrollo construyan exactamente lo que necesitas.</p>
+            <div id="clarQuestionsList"></div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
+              <button onclick="submitClarificationAnswers(false)">✓ Guardar respuestas y comenzar desarrollo</button>
+              <button class="secondary" onclick="submitClarificationAnswers(true)">Omitir y usar valores por defecto</button>
+            </div>
+          </div>
+
           <div class="card">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
               <strong style="font-size:0.88rem">Progreso estimado de ejecución</strong>
@@ -847,6 +860,7 @@
         stepper.innerHTML = '<div style="color:var(--muted);font-size:0.84rem">Pulsa "▶ Ejecutar flujo" o crea una nueva solicitud para ver el progreso paso a paso.</div>';
       }
 
+      renderClarificationCard();
       renderAgentFlowGraph(rep);
       renderExecTabBody();
 
@@ -1041,6 +1055,58 @@
           </div>
           <div style="font-size:0.78rem;color:var(--muted)">Capa: ${esc(p.source_layer || 'system')}</div>
         </div>`).join('');
+    }
+
+    function renderClarificationCard() {
+      const card = document.getElementById('clarificationCard');
+      const clar = st?.pending_clarification;
+      if (!card) return;
+      if (!clar || !clar.questions || clar.questions.length === 0) {
+        card.style.display = 'none';
+        return;
+      }
+      card.style.display = 'block';
+      document.getElementById('clarCountBadge').textContent = `${clar.questions.length} preguntas`;
+      const listEl = document.getElementById('clarQuestionsList');
+      // Only re-render if session changed so we don't wipe user typing during live refresh
+      if (listEl.dataset.sessionId === clar.id) return;
+      listEl.dataset.sessionId = clar.id;
+
+      listEl.innerHTML = clar.questions.map(q => `
+        <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:10px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+            <strong style="font-size:0.88rem;color:#fff">${esc(q.prompt)}</strong>
+            <span class="badge ${q.priority === 'Critical' ? 'red' : q.priority === 'High' ? 'yellow' : 'blue'}">${esc(q.priority)}</span>
+          </div>
+          ${(q.options || []).length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${q.options.map(opt =>
+            `<button type="button" class="secondary" style="padding:5px 10px;font-size:0.76rem" onclick="pickClarOption('${esc(q.id)}', '${esc(opt)}')">${esc(opt)}</button>`
+          ).join('')}</div>` : ''}
+          <input type="text" id="clar-ans-${esc(q.id)}" placeholder="Elige una opción arriba o escribe tu respuesta..." />
+        </div>
+      `).join('');
+    }
+
+    function pickClarOption(qid, opt) {
+      const inp = document.getElementById('clar-ans-' + qid);
+      if (inp) inp.value = opt;
+    }
+
+    async function submitClarificationAnswers(skip) {
+      const clar = st?.pending_clarification;
+      const answers = {};
+      if (!skip && clar && clar.questions) {
+        clar.questions.forEach(q => {
+          const val = (document.getElementById('clar-ans-' + q.id)?.value || '').trim();
+          if (val) answers[q.id] = val;
+        });
+      }
+      await fetch('/api/clarifications/answer', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ answers, skip })
+      });
+      document.getElementById('clarQuestionsList').dataset.sessionId = '';
+      setTimeout(refreshStatus, 250);
     }
 
     function renderAgentFlowGraph(rep) {
