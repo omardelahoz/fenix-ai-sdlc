@@ -79,7 +79,7 @@ var allTools = map[string]ToolDefinition{
 	ToolBoardSync: {
 		Name:        ToolBoardSync,
 		Category:    "collab",
-		Description: "Configure Azure DevOps connection (using FENIX_AZDO_PAT env var) or sync Epics, User Stories, Tasks, state transitions, and Pull Requests (checked by ExecutionGuard).",
+		Description: "Configure Azure DevOps connection (automatically reuses local `az login` session, no PAT needed) or sync Epics, User Stories, Tasks, state transitions, and Pull Requests (checked by ExecutionGuard).",
 		Parameters:  `{"op": "configure_board|create_work_item|update_state|create_pr", "organization_url": "https://dev.azure.com/org", "project": "...", "repository": "...", "type": "Epic|User Story|Task|Bug", "title": "...", "description": "...", "parent_id": "...", "id": "...", "state": "Active|Resolved|Closed", "comment": "...", "source_branch": "...", "work_item_ids": ["101"]}`,
 	},
 	ToolCompleteTask: {

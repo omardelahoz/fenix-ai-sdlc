@@ -385,7 +385,7 @@ func (e *Executor) execBoardSync(ctx context.Context, rec *ToolExecutionRecord, 
 			Enabled:         true,
 		})
 		if err != nil {
-			rec.Output = err.Error() + " (ask the user to set FENIX_AZDO_PAT in their host environment, never paste tokens in plain chat)"
+			rec.Output = err.Error() + " (ensure `az login` is active on this machine)"
 			return
 		}
 		if err := cli.ValidateConnection(ctx); err != nil {
