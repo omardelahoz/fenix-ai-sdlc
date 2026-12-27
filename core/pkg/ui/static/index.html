@@ -1019,9 +1019,12 @@
 
       if (currentExecTab === 'summary') {
         const teamHtml = (stage?.processors || []).map(p => `
-          <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);font-size:0.84rem">
-            <div><strong>${esc(p.agent_id || p.processor_name)}</strong> <span style="color:var(--muted)">· ${esc(p.processor_name)}</span></div>
-            <span class="badge ${p.status === 'Completed' ? 'green' : p.status === 'Failed' ? 'red' : 'yellow'}">${esc(p.status)}</span>
+          <div style="padding:8px 0;border-bottom:1px solid var(--border);font-size:0.84rem">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+              <div><strong>${esc(p.agent_id || p.processor_name)}</strong> <span style="color:var(--muted)">· ${esc(p.processor_name)}</span></div>
+              <span class="badge ${p.status === 'Completed' ? 'green' : p.status === 'Failed' ? 'red' : 'yellow'}">${esc(p.status)}</span>
+            </div>
+            ${p.error ? `<div style="margin-top:6px;padding:8px 10px;border-radius:8px;background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.35);color:#fca5a5;font-family:ui-monospace,Consolas,monospace;font-size:0.76rem;white-space:pre-wrap">${esc(p.error)}</div>` : ''}
           </div>`).join('') || '<div style="color:var(--muted);font-size:0.84rem">Sin agentes en ejecución.</div>';
 
         const recentFeed = (st.feed || []).slice(-6).reverse().map(ev => `
@@ -1127,6 +1130,7 @@
       const plan = st?.orchestrator_plan;
       if (!askCard) return;
       const activeStep = plan && plan.steps && plan.steps[plan.active_step_idx];
+      const failedStep = plan && plan.steps && plan.steps.find(s => s.status === 'Failed');
       if (activeStep && activeStep.status === 'AwaitingUser' && activeStep.loop_result) {
         const lr = activeStep.loop_result;
         const qKey = `${plan.active_step_idx}|${lr.pending_question}`;
@@ -1180,9 +1184,27 @@
             <button class="approve" onclick="resumeOrchestrator('approve')">Aprobar y continuar</button>
           </div>
         `;
+      } else if (failedStep) {
+        askCard.style.display = 'block';
+        askCard.dataset.qKey = '';
+        askCard.style.borderColor = 'var(--red)';
+        askCard.style.background = 'rgba(239,68,68,0.08)';
+        const errMsg = failedStep.loop_result?.error || failedStep.loop_result?.summary || 'La etapa falló sin detalle adicional.';
+        askCard.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+            <strong style="color:#fca5a5">❌ Error en ${esc(hStage(failedStep.stage_name))} (${esc(failedStep.agent_name || failedStep.agent_id)})</strong>
+            <span class="badge red">Failed</span>
+          </div>
+          <pre class="raw-view" style="display:block;max-height:220px;margin:0 0 12px;color:#fecaca;border-color:rgba(239,68,68,0.4)">${esc(errMsg)}</pre>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button onclick="resumeOrchestrator('retry')">↻ Reintentar esta etapa</button>
+          </div>
+        `;
       } else {
         askCard.style.display = 'none';
         askCard.dataset.qKey = '';
+        askCard.style.borderColor = 'var(--accent)';
+        askCard.style.background = 'rgba(249,115,22,0.08)';
       }
     }
 
