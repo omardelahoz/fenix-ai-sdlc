@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -372,6 +373,8 @@ func (s *Server) handleOrchestrateResume(w http.ResponseWriter, r *http.Request)
 	}
 	s.running = true
 	s.runStartedAt = time.Now().UTC()
+	plan.Status = "Running"
+	s.syncPlanToReportLocked(plan)
 	s.mu.Unlock()
 
 	orch := &runtime.DynamicOrchestrator{
@@ -462,6 +465,25 @@ func (s *Server) runOrchestratorLoop(orch *runtime.DynamicOrchestrator, plan *ru
 				return
 			}
 			s.broadcast("stage.completed", map[string]any{"stage": step.StageName})
+			// If this step was invoked via a forward handoff (e.g. Architecture -> DevOps), return to the caller step!
+			if step.ReturnToStepIdx != nil {
+				retIdx := *step.ReturnToStepIdx
+				step.ReturnToStepIdx = nil
+				if retIdx >= 0 && retIdx < len(plan.Steps) {
+					plan.Steps[retIdx].Goal += fmt.Sprintf("\n\n[Returned from %s (%s)]: %s", step.AgentID, step.StageName, res.Summary)
+					plan.Steps[retIdx].Status = "Pending"
+					plan.Steps[retIdx].LoopResult = nil
+					step.Status = "Pending" // DevOps will still run its normal final Deployment step later
+					plan.ActiveStepIdx = retIdx
+					s.broadcast("agent.handoff", map[string]any{
+						"from":   step.AgentID,
+						"to":     plan.Steps[retIdx].AgentID,
+						"reason": "Sub-task completed; returning control to " + plan.Steps[retIdx].StageName,
+					})
+					i = retIdx
+					continue
+				}
+			}
 			i++
 		default:
 			plan.Status = "Failed"

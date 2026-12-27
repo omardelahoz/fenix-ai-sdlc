@@ -37,6 +37,7 @@ type OrchestratorPlanStep struct {
 	AgentName         string           `json:"agent_name"`
 	Goal              string           `json:"goal"`
 	RequiresHumanGate bool             `json:"requires_human_gate,omitempty"`
+	ReturnToStepIdx   *int             `json:"return_to_step_idx,omitempty"`
 	Status            string           `json:"status"` // Pending, Running, Completed, AwaitingUser, AwaitingGate, HandedOff, Failed
 	LoopResult        *AgentLoopResult `json:"loop_result,omitempty"`
 }
@@ -356,12 +357,17 @@ func (o *DynamicOrchestrator) ExecuteStep(ctx context.Context, plan *Orchestrato
 		plan.Status = "AwaitingApproval"
 	case AgentStatusHandedOff:
 		step.Status = "HandedOff"
-		// Rewind ActiveStepIdx if the handoff target exists earlier/elsewhere in the plan.
+		// Rewind or jump ActiveStepIdx if the handoff target exists in the plan.
 		for i := range plan.Steps {
 			if strings.EqualFold(plan.Steps[i].AgentID, res.HandoffTarget) || strings.EqualFold(plan.Steps[i].StageName, res.HandoffTarget) {
 				plan.Steps[i].Goal += fmt.Sprintf("\n\n[Handoff from %s]: %s", step.AgentID, res.HandoffReason)
 				plan.Steps[i].Status = "Pending"
 				plan.Steps[i].LoopResult = nil
+				// If handing off forward (e.g. Architecture -> DevOps for repo setup), remember to return back here!
+				if i > stepIdx {
+					ret := stepIdx
+					plan.Steps[i].ReturnToStepIdx = &ret
+				}
 				plan.ActiveStepIdx = i
 				break
 			}
