@@ -140,6 +140,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/projects/select", s.handleProjectSelect)
 	mux.HandleFunc("/api/agents", s.handleAgents)
 	mux.HandleFunc("/api/agents/detail", s.handleAgentDetail)
+	mux.HandleFunc("/api/agents/file", s.handleAgentFileSave)
 	mux.HandleFunc("/api/agents/toggle", s.handleAgentToggle)
 	mux.HandleFunc("/api/policies", s.handlePolicies)
 	mux.HandleFunc("/api/requests", s.handleRequests)
@@ -974,6 +975,58 @@ func (s *Server) handleAgentDetail(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusNotFound, map[string]string{"error": "agent not found"})
+}
+
+func (s *Server) handleAgentFileSave(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		ID      string `json:"id"`
+		File    string `json:"file"`
+		Content string `json:"content"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	id := filepath.Base(strings.TrimSpace(body.ID))
+	allowedFiles := map[string]bool{
+		"agent.md": true, "behavior.md": true, "skills.md": true,
+		"checklist.md": true, "validators.md": true, "examples.md": true,
+	}
+	if id == "" || id == "." || !allowedFiles[body.File] {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid agent id or filename"})
+		return
+	}
+
+	s.mu.RLock()
+	wsDir := s.workspaceDir
+	s.mu.RUnlock()
+
+	projAgentDir := filepath.Join(wsDir, ".fenix", "agents", id)
+	if _, err := os.Stat(projAgentDir); os.IsNotExist(err) {
+		// Clone base system agent companion files into project layer so edits never mutate fenix-system/agents
+		if err := os.MkdirAll(projAgentDir, 0o755); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		sysAgentDir := filepath.Join(s.agentsDir, id)
+		for fname := range allowedFiles {
+			if raw, rErr := os.ReadFile(filepath.Join(sysAgentDir, fname)); rErr == nil {
+				_ = os.WriteFile(filepath.Join(projAgentDir, fname), raw, 0o644)
+			}
+		}
+	}
+
+	if err := os.WriteFile(filepath.Join(projAgentDir, body.File), []byte(body.Content), 0o644); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+
+	s.broadcast("agent.updated", map[string]any{"id": id, "file": body.File})
+	writeJSON(w, http.StatusOK, map[string]string{"status": "saved", "id": id, "file": body.File})
 }
 
 func (s *Server) handleAgentToggle(w http.ResponseWriter, r *http.Request) {
