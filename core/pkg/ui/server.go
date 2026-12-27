@@ -1439,10 +1439,6 @@ func (s *Server) handleRequests(w http.ResponseWriter, r *http.Request) {
 		if provName == "" {
 			provName = s.defaultProvider
 		}
-		useAutoApprove := s.autoApprove
-		if body.AutoApprove != nil {
-			useAutoApprove = *body.AutoApprove
-		}
 		now := time.Now().UTC()
 		seq := 1
 		if s.db != nil {
@@ -1515,40 +1511,25 @@ func (s *Server) handleRequests(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		s.running = true
-		s.runStartedAt = now
-		s.lastReport = &runtime.WorkflowRunReport{
-			Status: "Running",
-			Stages: []runtime.StageExecutionRecord{},
-		}
 		s.mu.Unlock()
 
-		prov, err := s.resolveProv(provName, "")
+		plan, err := s.startOrchestratorForRequest(r.Context(), runtime.OrchestrateRequest{
+			ProjectName:     projName,
+			ProjectRoot:     wsDir,
+			RequestType:     reqItem.Type,
+			Title:           reqItem.Title,
+			Description:     reqItem.Description,
+			CreateGitBranch: true,
+		}, provName)
 		if err != nil {
-			s.mu.Lock()
-			s.running = false
-			s.mu.Unlock()
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
-		ch, err := host.NewCompilerHost(wsDir)
-		if err != nil {
-			s.mu.Lock()
-			s.running = false
-			s.mu.Unlock()
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			return
-		}
-
-		gateHandler := runtime.SuspendOnGateHandler
-		if useAutoApprove {
-			gateHandler = runtime.AutoApproveGateHandler
-		}
-		s.runPipelineInBackground(ch, eventName, body.FDLPath, prov, gateHandler, reqItem.ID)
 
 		writeJSON(w, http.StatusAccepted, map[string]any{
 			"status":  "started",
 			"request": reqItem,
+			"plan":    plan,
 		})
 		return
 
@@ -1583,14 +1564,7 @@ func (s *Server) handleClarificationAnswer(w http.ResponseWriter, r *http.Reques
 	wsDir := s.workspaceDir
 	artDir := s.artifactsDir
 	provName := s.defaultProvider
-	useAutoApprove := s.autoApprove
 	s.pendingClarification = nil
-	s.running = true
-	s.runStartedAt = time.Now().UTC()
-	s.lastReport = &runtime.WorkflowRunReport{
-		Status: "Running",
-		Stages: []runtime.StageExecutionRecord{},
-	}
 	s.mu.Unlock()
 
 	if body.Answers == nil {
@@ -1610,47 +1584,21 @@ func (s *Server) handleClarificationAnswer(w http.ResponseWriter, r *http.Reques
 		"skipped":    body.Skip,
 	})
 
-	prov, err := s.resolveProv(provName, "")
-	if err != nil {
-		s.mu.Lock()
-		s.running = false
-		s.mu.Unlock()
+	desc := sess.Description
+	if md != "" {
+		desc += "\n\n" + md
+	}
+	if _, err := s.startOrchestratorForRequest(r.Context(), runtime.OrchestrateRequest{
+		ProjectName:     sess.ProjectName,
+		ProjectRoot:     wsDir,
+		RequestType:     "feature",
+		Title:           sess.Title,
+		Description:     desc,
+		CreateGitBranch: true,
+	}, provName); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	ch, err := s.ensureCompilerHost(wsDir)
-	if err != nil {
-		s.mu.Lock()
-		s.running = false
-		s.mu.Unlock()
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-
-	evName := sess.EventName
-	if avail := ch.Workspace.EventNames(); len(avail) > 0 {
-		matched := false
-		for _, ev := range avail {
-			if strings.EqualFold(ev, evName) {
-				evName = ev
-				matched = true
-				break
-			}
-		}
-		if !matched {
-			evName = avail[0]
-		}
-	}
-	fdlPath := sess.FDLPath
-	if fdlPath == "" && len(ch.Workspace.FDLFiles) > 0 {
-		fdlPath = ch.Workspace.FDLFiles[0]
-	}
-
-	gateHandler := runtime.SuspendOnGateHandler
-	if useAutoApprove {
-		gateHandler = runtime.AutoApproveGateHandler
-	}
-	s.runPipelineInBackground(ch, evName, fdlPath, prov, gateHandler, sess.RequestID)
 
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"status":     "started",

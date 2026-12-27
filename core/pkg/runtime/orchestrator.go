@@ -3,7 +3,9 @@ package runtime
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/agents"
@@ -177,7 +179,81 @@ func (o *DynamicOrchestrator) SynthesizePlan(ctx context.Context, req Orchestrat
 		addStep("Deployment", "devops-engineer", "Prepare build/container configuration, release notes, and PR readiness.", false)
 	}
 
+	// Deterministic Missing-File Guard: if the user explicitly referenced a filename that does not exist
+	// in the workspace (e.g. "MochilaApp-FENIX.md"), pause immediately in AwaitingUser before any agent runs.
+	if len(plan.Steps) > 0 {
+		if missing, available := DetectMissingReferencedFiles(absRoot, req.Title+"\n"+req.Description); len(missing) > 0 {
+			opts := append([]string{}, available...)
+			opts = append(opts, "Continuar sin ese archivo")
+			availText := "ninguno en la raíz"
+			if len(available) > 0 {
+				availText = strings.Join(available, ", ")
+			}
+			q := fmt.Sprintf("Mencionaste %s, pero no existe en %s. Archivos encontrados: %s. ¿Cuál archivo debo usar o prefieres continuar sin él?",
+				strings.Join(missing, ", "), absRoot, availText)
+			plan.Steps[0].Status = "AwaitingUser"
+			plan.Steps[0].LoopResult = &AgentLoopResult{
+				AgentID:         plan.Steps[0].AgentID,
+				AgentName:       plan.Steps[0].AgentName,
+				Status:          AgentStatusAwaitingUser,
+				PendingQuestion: q,
+				PendingOptions:  opts,
+				Summary:         q,
+			}
+			plan.Status = "AwaitingUser"
+		}
+	}
+
 	return plan, nil
+}
+
+var reReferencedFile = regexp.MustCompile(`\b([A-Za-z0-9_.-]+\.(?:md|txt|json|yaml|yml|fdl|wdl|sql|cs|go|ts|tsx|js|py|dart|xml|xaml|html|pdf|docx))\b`)
+
+// DetectMissingReferencedFiles checks whether filenames explicitly mentioned in text exist in projectRoot.
+func DetectMissingReferencedFiles(projectRoot, text string) (missing []string, available []string) {
+	matches := reReferencedFile.FindAllStringSubmatch(text, -1)
+	if len(matches) == 0 {
+		return nil, nil
+	}
+
+	// Index existing files up to depth 2 (excluding internal dirs)
+	existingByLower := make(map[string]bool)
+	entries, _ := os.ReadDir(projectRoot)
+	for _, e := range entries {
+		name := e.Name()
+		if name == ".git" || name == "node_modules" || name == "_fenix" || name == ".fenix" {
+			continue
+		}
+		if !e.IsDir() {
+			existingByLower[strings.ToLower(name)] = true
+			if len(available) < 8 {
+				available = append(available, name)
+			}
+		} else {
+			subEntries, _ := os.ReadDir(filepath.Join(projectRoot, name))
+			for _, se := range subEntries {
+				if !se.IsDir() {
+					existingByLower[strings.ToLower(se.Name())] = true
+					existingByLower[strings.ToLower(name+"/"+se.Name())] = true
+				}
+			}
+		}
+	}
+
+	seenMissing := make(map[string]bool)
+	for _, m := range matches {
+		ref := strings.TrimSpace(m[1])
+		low := strings.ToLower(ref)
+		// Ignore generic Fénix system files
+		if low == "product.fdl" || low == "workflow.wdl" || low == "project_spec.md" || low == "answered.md" || low == "fenix.json" {
+			continue
+		}
+		if !existingByLower[low] && !seenMissing[low] {
+			seenMissing[low] = true
+			missing = append(missing, ref)
+		}
+	}
+	return missing, available
 }
 
 // ExecuteStep runs (or resumes with userAnswer) the specialist agent at plan.Steps[stepIdx].
@@ -219,6 +295,9 @@ func (o *DynamicOrchestrator) ExecuteStep(ctx context.Context, plan *Orchestrato
 				Content: fmt.Sprintf("User answered your question: %s\nContinue your task using this decision.", userAnswer),
 			})
 		}
+	} else if strings.TrimSpace(userAnswer) != "" {
+		// Pre-step deterministic guard answer (e.g. missing referenced file clarification)
+		step.Goal += fmt.Sprintf("\n\n[User clarification]: %s", strings.TrimSpace(userAnswer))
 	}
 
 	ctxMD := buildPlanContextMarkdown(plan, stepIdx)

@@ -163,8 +163,26 @@ func (s *Server) handleOrchestrate(w http.ResponseWriter, r *http.Request) {
 	s.activePlan = plan
 	s.lastPreflight = plan.Preflight
 	s.toolLog = nil
-	s.running = true
 	s.runStartedAt = time.Now().UTC()
+	if plan.Status == "AwaitingUser" {
+		s.running = false
+		s.syncPlanToReportLocked(plan)
+		s.mu.Unlock()
+		if len(plan.Steps) > 0 && plan.Steps[0].LoopResult != nil {
+			s.broadcast("agent.ask_user", map[string]any{
+				"stage":    plan.Steps[0].StageName,
+				"agent":    plan.Steps[0].AgentID,
+				"question": plan.Steps[0].LoopResult.PendingQuestion,
+				"options":  plan.Steps[0].LoopResult.PendingOptions,
+			})
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{
+			"status": "awaiting_user",
+			"plan":   plan,
+		})
+		return
+	}
+	s.running = true
 	s.syncPlanToReportLocked(plan)
 	s.mu.Unlock()
 
@@ -180,6 +198,83 @@ func (s *Server) handleOrchestrate(w http.ResponseWriter, r *http.Request) {
 		"status": "started",
 		"plan":   plan,
 	})
+}
+
+// startOrchestratorForRequest unifies /api/requests and /api/clarifications/answer onto DynamicOrchestrator.
+func (s *Server) startOrchestratorForRequest(ctx context.Context, req runtime.OrchestrateRequest, provName string) (*runtime.OrchestratorPlan, error) {
+	s.mu.RLock()
+	agentsDir := s.agentsDir
+	activeProjID := s.activeProjectID
+	if provName == "" {
+		provName = s.defaultProvider
+	}
+	s.mu.RUnlock()
+
+	prov, err := s.resolveProv(provName, "")
+	if err != nil {
+		return nil, err
+	}
+
+	orch := &runtime.DynamicOrchestrator{
+		SystemAgentsDir: agentsDir,
+		Provider:        prov,
+		Policy:          s.loadProjectPermissions(activeProjID),
+		Board:           s.resolveProjectBoard(activeProjID),
+		MaxStepsPerRun:  12,
+		OnToolStep: func(stageName string, rec tools.ToolExecutionRecord) {
+			s.mu.Lock()
+			s.toolLog = append(s.toolLog, rec)
+			if len(s.toolLog) > 200 {
+				s.toolLog = s.toolLog[len(s.toolLog)-200:]
+			}
+			s.mu.Unlock()
+			s.broadcast("tool.executed", map[string]any{
+				"stage":          stageName,
+				"agent":          rec.AgentID,
+				"tool":           rec.Tool,
+				"summary":        rec.Summary,
+				"guard_decision": rec.GuardDecision,
+				"success":        rec.Success,
+				"exit_code":      rec.ExitCode,
+			})
+		},
+	}
+
+	plan, err := orch.SynthesizePlan(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+
+	s.mu.Lock()
+	s.activePlan = plan
+	s.lastPreflight = plan.Preflight
+	s.toolLog = nil
+	s.runStartedAt = time.Now().UTC()
+	if plan.Status == "AwaitingUser" {
+		s.running = false
+		s.syncPlanToReportLocked(plan)
+		s.mu.Unlock()
+		if len(plan.Steps) > 0 && plan.Steps[0].LoopResult != nil {
+			s.broadcast("agent.ask_user", map[string]any{
+				"stage":    plan.Steps[0].StageName,
+				"agent":    plan.Steps[0].AgentID,
+				"question": plan.Steps[0].LoopResult.PendingQuestion,
+				"options":  plan.Steps[0].LoopResult.PendingOptions,
+			})
+		}
+		return plan, nil
+	}
+	s.running = true
+	s.syncPlanToReportLocked(plan)
+	s.mu.Unlock()
+
+	s.broadcast("plan.created", map[string]any{
+		"project":    plan.ProjectName,
+		"brownfield": plan.IsBrownfield,
+		"steps":      len(plan.Steps),
+	})
+	go s.runOrchestratorLoop(orch, plan, 0, "")
+	return plan, nil
 }
 
 // handleOrchestrateResume resumes a paused DynamicOrchestrator step after ask_user or HumanGate.
