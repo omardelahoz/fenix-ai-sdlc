@@ -166,6 +166,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/envcheck", s.handleEnvCheck)
 	mux.HandleFunc("/api/orchestrate", s.handleOrchestrate)
 	mux.HandleFunc("/api/orchestrate/resume", s.handleOrchestrateResume)
+	mux.HandleFunc("/api/integrations/azuredevops", s.handleAzureDevOpsConfig)
+	mux.HandleFunc("/api/integrations/azuredevops/test", s.handleAzureDevOpsTest)
 
 	return mux
 }
@@ -423,6 +425,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"provider_source":     provSource,
 		"auto_approve":        autoApp,
 		"permissions":         s.loadProjectPermissions(activeProjID),
+		"board_config":        s.sanitizedBoardConfig(activeProjID),
 		"agents":              agentList,
 		"policies":            policyList,
 		"policy_manifest_sha": manifestSHA,

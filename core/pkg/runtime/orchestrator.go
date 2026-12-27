@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/agents"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/boards"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/brownfield"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/contracts"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/envcheck"
@@ -58,6 +59,7 @@ type DynamicOrchestrator struct {
 	Provider        contracts.AIProvider
 	Policy          security.PermissionPolicy
 	EnvProbe        envcheck.ProbeFunc
+	Board           boards.BoardProvider
 	MaxStepsPerRun  int
 	OnToolStep      func(stageName string, rec tools.ToolExecutionRecord)
 }
@@ -206,6 +208,7 @@ func (o *DynamicOrchestrator) ExecuteStep(ctx context.Context, plan *Orchestrato
 		return nil, err
 	}
 	exec.EnvProbe = o.EnvProbe
+	exec.Board = o.Board
 
 	var history []contracts.Message
 	if step.LoopResult != nil && len(step.LoopResult.History) > 0 {

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/boards"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/envcheck"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/security"
 )
@@ -56,6 +57,7 @@ type Executor struct {
 	Guard        *security.ExecutionGuard
 	AllowedTools map[string]bool
 	EnvProbe     envcheck.ProbeFunc
+	Board        boards.BoardProvider
 	OnRecord     func(rec ToolExecutionRecord)
 }
 
@@ -126,6 +128,8 @@ func (e *Executor) Execute(ctx context.Context, step int, agentID string, call T
 		e.execAskUser(&rec, call.Params)
 	case ToolHandoff:
 		e.execHandoff(&rec, call.Params)
+	case ToolBoardSync:
+		e.execBoardSync(ctx, &rec, call.Params)
 	case ToolCompleteTask:
 		e.execCompleteTask(&rec, call.Params)
 	default:
@@ -353,6 +357,88 @@ func (e *Executor) execHandoff(rec *ToolExecutionRecord, params map[string]any) 
 	rec.Success = true
 	rec.Summary = fmt.Sprintf("Transfirió tarea a %s: %s", target, reason)
 	rec.Output = reason
+}
+
+func (e *Executor) execBoardSync(ctx context.Context, rec *ToolExecutionRecord, params map[string]any) {
+	op := strings.ToLower(strings.TrimSpace(strParam(params, "op")))
+	if op == "" {
+		op = "create_work_item"
+	}
+	if op == "create_pr" {
+		src := strParam(params, "source_branch")
+		rec.Summary = fmt.Sprintf("Creó Pull Request en Board/Repo (%s)", src)
+		if !e.checkGuard(rec, security.ActionRequest{
+			Kind:       security.ActionGitOp,
+			TargetPath: e.ProjectRoot,
+			GitOp:      "create-pr",
+			GitBranch:  src,
+		}) {
+			return
+		}
+		if e.Board == nil {
+			rec.Output = "board provider not configured (configure Azure DevOps in Settings)"
+			return
+		}
+		pr, err := e.Board.CreatePullRequest(ctx, boards.PullRequestRequest{
+			Title:        strParam(params, "title"),
+			Description:  strParam(params, "description"),
+			SourceBranch: src,
+			TargetBranch: strParam(params, "target_branch"),
+			WorkItemIDs:  strSliceParam(params, "work_item_ids"),
+		})
+		if err != nil {
+			rec.Output = err.Error()
+			return
+		}
+		rec.Success = true
+		rec.Summary = fmt.Sprintf("Abrió PR #%s: %s", pr.ID, pr.Title)
+		rec.Output = fmt.Sprintf("Pull Request #%s created (%s): %s", pr.ID, pr.Status, pr.URL)
+		return
+	}
+
+	rec.Summary = fmt.Sprintf("Sincronizó Azure Boards (%s)", op)
+	if !e.checkGuard(rec, security.ActionRequest{
+		Kind:        security.ActionBoardOp,
+		TargetPath:  e.ProjectRoot,
+		BoardAction: op,
+	}) {
+		return
+	}
+	if e.Board == nil {
+		rec.Output = "board provider not configured (configure Azure DevOps in Settings)"
+		return
+	}
+
+	switch op {
+	case "create_work_item":
+		wi, err := e.Board.CreateWorkItem(ctx, boards.WorkItemRequest{
+			Type:        strParam(params, "type"),
+			Title:       strParam(params, "title"),
+			Description: strParam(params, "description"),
+			ParentID:    strParam(params, "parent_id"),
+			Tags:        strSliceParam(params, "tags"),
+		})
+		if err != nil {
+			rec.Output = err.Error()
+			return
+		}
+		rec.Success = true
+		rec.Summary = fmt.Sprintf("Creó %s #%s en Board: %s", wi.Type, wi.ID, wi.Title)
+		rec.Output = fmt.Sprintf("Created %s #%s (%s): %s", wi.Type, wi.ID, wi.State, wi.URL)
+	case "update_state":
+		id := strParam(params, "id")
+		state := strParam(params, "state")
+		comment := strParam(params, "comment")
+		if err := e.Board.UpdateWorkItemState(ctx, id, state, comment); err != nil {
+			rec.Output = err.Error()
+			return
+		}
+		rec.Success = true
+		rec.Summary = fmt.Sprintf("Movió Work Item #%s a estado %s", id, state)
+		rec.Output = fmt.Sprintf("Work Item #%s updated to state %s", id, state)
+	default:
+		rec.Output = fmt.Sprintf("unsupported board_sync op %q", op)
+	}
 }
 
 func (e *Executor) execCompleteTask(rec *ToolExecutionRecord, params map[string]any) {
