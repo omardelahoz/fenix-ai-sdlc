@@ -341,6 +341,7 @@ func (s *Server) handleOrchestrateResume(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.running = true
+	s.runStartedAt = time.Now().UTC()
 	s.mu.Unlock()
 
 	orch := &runtime.DynamicOrchestrator{
