@@ -51,6 +51,7 @@ type PullRequest struct {
 type BoardProvider interface {
 	Name() string
 	ValidateConnection(ctx context.Context) error
+	CreateProject(ctx context.Context, description string) error
 	CreateWorkItem(ctx context.Context, req WorkItemRequest) (*WorkItem, error)
 	UpdateWorkItemState(ctx context.Context, id string, state string, comment string) error
 	CreatePullRequest(ctx context.Context, req PullRequestRequest) (*PullRequest, error)

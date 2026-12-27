@@ -365,6 +365,55 @@ func (e *Executor) execBoardSync(ctx context.Context, rec *ToolExecutionRecord, 
 	if op == "" {
 		op = "create_work_item"
 	}
+	if op == "create_project" {
+		if !strings.Contains(strings.ToLower(rec.AgentID), "devops") {
+			rec.GuardDecision = string(security.DecisionDeny)
+			rec.GuardRuleID = "ROLE-BOUNDARY-DEVOPS-ONLY"
+			rec.Summary = fmt.Sprintf("Bloqueado: %s no tiene rol para crear proyectos en Azure DevOps", rec.AgentID)
+			rec.Output = "role boundary violation: only devops-engineer may provision Azure DevOps projects — call handoff(target_agent=\"devops-engineer\", reason=\"Create Azure DevOps project\")"
+			return
+		}
+		org := strParam(params, "organization_url")
+		proj := strParam(params, "project")
+		repo := strParam(params, "repository")
+		desc := strParam(params, "description")
+		rec.Summary = fmt.Sprintf("Creó proyecto %q en Azure DevOps", proj)
+		if !e.checkGuard(rec, security.ActionRequest{
+			Kind:        security.ActionBoardOp,
+			TargetPath:  e.ProjectRoot,
+			BoardAction: op,
+		}) {
+			return
+		}
+		cli := e.Board
+		if cli == nil && org != "" && proj != "" {
+			var err error
+			cli, err = azuredevops.NewClient(boards.Config{
+				Provider:        "azuredevops",
+				OrganizationURL: org,
+				Project:         proj,
+				Repository:      repo,
+				Enabled:         true,
+			})
+			if err != nil {
+				rec.Output = err.Error()
+				return
+			}
+			e.Board = cli
+		}
+		if cli == nil {
+			rec.Output = "organization_url and project are required to create an Azure DevOps project"
+			return
+		}
+		if err := cli.CreateProject(ctx, desc); err != nil {
+			rec.Output = err.Error()
+			return
+		}
+		rec.Success = true
+		rec.Output = fmt.Sprintf("Azure DevOps project %q provisioned successfully (Git + Agile). You may now handoff back to product-analyst.", proj)
+		return
+	}
+
 	if op == "configure_board" {
 		org := strParam(params, "organization_url")
 		proj := strParam(params, "project")

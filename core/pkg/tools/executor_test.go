@@ -96,4 +96,13 @@ func TestExecutor_RoleRestrictionAndCollaborationTools(t *testing.T) {
 	if !envRec.Success || !strings.Contains(envRec.Output, "PostgreSQL") {
 		t.Fatalf("expected preflight output mentioning missing PostgreSQL, got %+v", envRec)
 	}
+
+	// product-analyst MUST be blocked from creating Azure DevOps projects (devops-engineer only)
+	projRec := exec.Execute(context.Background(), 4, "product-analyst", ToolCall{
+		Action: ToolBoardSync,
+		Params: map[string]any{"op": "create_project", "organization_url": "https://dev.azure.com/org", "project": "MochilaApp"},
+	})
+	if projRec.Success || projRec.GuardRuleID != "ROLE-BOUNDARY-DEVOPS-ONLY" {
+		t.Fatalf("expected ROLE-BOUNDARY-DEVOPS-ONLY deny for product-analyst create_project, got %+v", projRec)
+	}
 }
