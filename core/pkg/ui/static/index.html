@@ -1475,11 +1475,16 @@
       const ws = st.workspace || {};
       const fdl = fdlOverride || (ws.fdl_files && ws.fdl_files[0]) || '';
       const ev = (ws.events && ws.events[0]) || 'FeatureRequested';
-      await fetch('/api/emit', {
+      const res = await fetch('/api/emit', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({ event: ev, fdl_path: fdl, provider: st.active_provider, auto_approve: !!st.auto_approve })
       });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        alert(d.error || 'No se pudo iniciar la ejecución');
+        return;
+      }
       navigate('executions');
       setTimeout(refreshStatus, 200);
     }
