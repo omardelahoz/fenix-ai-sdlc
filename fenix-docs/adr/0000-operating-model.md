@@ -9,20 +9,18 @@ Before designing technical components (engines, schedulers, agents), Fénix must
 Fénix is a Software Engineering Operating System. It does not simply "run a prompt"; it manages state, resolves ambiguities, coordinates parallel workstreams, and builds a comprehensive engineering knowledge graph.
 
 ## Decision
-The Fénix Operating Model strictly follows this End-to-End Flow for any request:
+The Fénix Operating Model follows a **Self-Managing & Self-Verifying End-to-End Cycle** (evolved in [ADR-0023](0023-self-managing-agentic-runtime.md)) rather than a rigid static template:
 
-1. **User Request (CLI/Chat):** The entry point. The user types a command like `/fenix Implement Azure AD Authentication`.
-2. **Session Initialization:** Fénix Core opens a `Session`, locks the project context, and sets up tracing.
-3. **Intent Resolution:** The engine analyzes the raw text to determine the system intent (e.g., `NewFeature`, `BugFix`, `Refactor`, `Discovery`).
-4. **Workflow Selection:** Based on the Intent and the Project State, Fénix loads a predefined `Workflow` (e.g., `Feature Implementation Workflow`).
-5. **Task Graph Generation:** The Workflow is parsed by the Execution Planner into a Directed Acyclic Graph (DAG) of `Tasks`. A Task is the atomic unit of work (e.g., `Task-1: Analyze Architecture`, `Task-2: Update DB Schema`).
-6. **Parallel Scheduling:** The `Scheduler` evaluates the DAG. Tasks with no unmet dependencies are dispatched in parallel.
-7. **Agent Runtime Execution:** For each dispatched Task, the `Agent Runtime` loads the assigned `Agent` (its mission and behavior), invokes the `Prompt Runtime` to build the context, and sends the payload to the `Provider` (Claude, Gemini, etc.).
-8. **Validation Loop:** The AI response must fulfill the Task's `Output Contract`. The `Validation Engine` runs deterministic checks (linters, parsers, compilers). If it fails, an automated retry loop handles corrections.
-9. **Artifact Production:** Validated outputs become `Artifacts`. The `Artifact Engine` writes them to the project directory.
-10. **Knowledge Graph Update:** The `Engineering Knowledge Graph` detects new or modified artifacts and propagates the changes, invalidating downstream nodes that might need regeneration.
-11. **State Commit & Response:** The `State Engine` commits the transaction. Fénix replies to the user, either concluding the session or escalating unresolved questions via the `Clarification Manager`.
+1. **User Request or Project Intake (CLI / Web Mission Control):** The user creates a new *Greenfield* project, registers an existing *Brownfield* repository, or submits a natural-language request.
+2. **Session, Repository & Environment Preflight:** Fénix Core opens a persistent session (SQLite), scans the workspace (`brownfield.ScanRepository`) to detect existing stacks/Git state, and runs an **Environment Preflight** (`envcheck`) to verify installed SDKs, runtimes, and databases on the host.
+3. **Intent Resolution & Mid-Flight Clarification:** The engine infers intent (`NewFeature`, `BugFix`, `Improvement`, `Refactor`, `Discovery`). Whenever business scope, tech stack, or local environment prerequisites are missing—either upfront or mid-execution—any agent can pause via `ask_user` (`ADR-0017`) and resume cleanly once answered.
+4. **Dynamic Plan Synthesis (No Fixed Template Lock-In):** Instead of always running a static predefined workflow, the **Dynamic Orchestrator** inspects the project state, stack, and active agent catalog (`fenix-system/agents/` + `.fenix/agents/`) to build an adaptive execution plan (calling only the required specialists: Product Analyst, Solution Architect, Database Expert, UI/UX Designer, Backend/Frontend/Mobile Developers, QA Engineer, Code Reviewer, DevOps Engineer).
+5. **Agentic Tool-Use Execution (`ExecutionGuard`-Enforced):** Each dispatched specialist runs a bounded multi-turn loop with real tools mapped from its `skills.md` (`read_file`, `write_file`, `patch_file`, `run_command`, `check_environment`, `ask_user`, `handoff`, `board_sync`), with every action gated by `ExecutionGuard` (`ADR-0022`).
+6. **Mandatory Self-Verification & Self-Healing Loop:** Before any task can finish, deterministic validators execute real checks (build, unit/integration tests, coverage, `SecretsScanValidator`, SHA-256 policy compliance). If verification fails, real error output is fed back to the agent for bounded self-healing; if caused by a design flaw or missing prerequisite, work is handed back upstream or escalated to the user.
+7. **Human Approval Gates & Traceable Artifacts:** High-impact checkpoints (Architecture, Code Review, Release) pause for human review with inline deliverable preview (`Approve / Request Changes / Reject`). Validated outputs, code diffs, and execution logs are persisted as traceable artifacts.
+8. **ALM / Board & Repository Synchronization ([ADR-0024](0024-azure-devops-boards-and-repos-integration.md)):** Requirements synchronize with Azure DevOps Boards (Epics → User Stories → Tasks), stage progress updates work-item states, and completed Brownfield/Greenfield changes open a Pull Request on an isolated branch (never pushing directly to `main`).
+9. **State Commit & Real-Time Observability:** Every tool call, command output, handoff, and verification result streams live via SSE to Mission Control and is committed to SQLite for full auditability.
 
 ## Consequences
-- **Positive:** Agents are relegated to the bottom of the stack; they are execution nodes, not decision makers. The system is highly predictable, auditable, and resilient to LLM drift.
-- **Negative:** The orchestration logic required to manage the DAG, state transitions, and validation loops is significantly complex and requires robust Go engineering.
+- **Positive:** Fénix adapts dynamically to any stack (Greenfield or Brownfield), enforces real executable verification instead of trusting LLM claims, and keeps humans in control via `ask_user`, Approval Gates, and `ExecutionGuard`.
+- **Negative:** Requires disciplined Go engineering for bounded agentic loops, strict tool sandboxing, and provider-agnostic structured action parsing across CLI and API providers.
