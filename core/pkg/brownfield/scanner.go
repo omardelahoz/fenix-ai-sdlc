@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 // RepoContext summarizes an existing (brownfield) codebase for AI agents without exceeding token budgets.
@@ -104,9 +105,13 @@ func ScanRepository(rootDir string) (*RepoContext, error) {
 
 		if (manifestFiles[lowerName] || ext == ".csproj") && len(ctx.ManifestSnips) < 6 {
 			if raw, rErr := os.ReadFile(path); rErr == nil {
-				snip := strings.TrimSpace(string(raw))
+				snip := strings.TrimSpace(strings.ToValidUTF8(string(raw), "\uFFFD"))
 				if len(snip) > maxManifestBytes {
-					snip = snip[:maxManifestBytes] + "\n... (truncated)"
+					cut := maxManifestBytes
+					for cut > 0 && !utf8.RuneStart(snip[cut]) {
+						cut--
+					}
+					snip = snip[:cut] + "\n... (truncated)"
 				}
 				ctx.ManifestSnips[relSlash] = snip
 			}

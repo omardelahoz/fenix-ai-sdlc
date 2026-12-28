@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/contracts"
 )
@@ -92,5 +93,34 @@ func TestCLIBridgeAdapter_ErrorIncludesLoginHint(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "not logged in") || !strings.Contains(err.Error(), "codex login") {
 		t.Errorf("expected stderr + login hint in error, got: %v", err)
+	}
+}
+
+func TestCLIBridgeAdapter_SanitizesInvalidUTF8(t *testing.T) {
+	raw := "valid-\xff\xfe-señal"
+	formatted := formatCLIPrompt(contracts.Prompt{
+		SystemMessage: "sys \x80 rule",
+		Messages:      []contracts.Message{{Role: "user", Content: raw}},
+		UserMessage:   raw,
+	})
+	if !utf8.ValidString(formatted) {
+		t.Fatalf("expected formatCLIPrompt output to be valid UTF-8, got %q", formatted)
+	}
+	if !strings.Contains(formatted, "señal") {
+		t.Errorf("expected valid UTF-8 text to be preserved, got %q", formatted)
+	}
+
+	adapter := NewCLIBridgeAdapter(&contracts.CLIBridgeConfig{
+		Name:   "mock-cli",
+		Binary: os.Args[0],
+		Args:   []string{"-test.run=TestCLIBridgeHelperProcess"},
+		Env:    map[string]string{"FENIX_CLI_TEST_MODE": "echo"},
+	})
+	resp, err := adapter.Chat(context.Background(), contracts.Prompt{UserMessage: raw})
+	if err != nil {
+		t.Fatalf("CLIBridge Chat failed: %v", err)
+	}
+	if !utf8.ValidString(resp.Text) {
+		t.Fatalf("expected echoed stdin to be valid UTF-8, got %q", resp.Text)
 	}
 }

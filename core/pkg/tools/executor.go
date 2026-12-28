@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/boards"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/boards/azuredevops"
@@ -96,8 +98,10 @@ func (e *Executor) Execute(ctx context.Context, step int, agentID string, call T
 	}
 	defer func() {
 		rec.DurationMS = time.Since(start).Milliseconds()
-		if len(rec.Output) > maxOutputChars {
-			rec.Output = rec.Output[:maxOutputChars] + "\n... [output truncated]"
+		if out, truncated := sanitizeAndTruncateUTF8(rec.Output, maxOutputChars); truncated {
+			rec.Output = out + "\n... [output truncated]"
+		} else {
+			rec.Output = out
 		}
 		if e.OnRecord != nil {
 			e.OnRecord(rec)
@@ -218,7 +222,13 @@ func (e *Executor) execReadFile(rec *ToolExecutionRecord, params map[string]any)
 		return
 	}
 	if len(data) > maxReadBytes {
-		data = append(data[:maxReadBytes], []byte("\n... [file truncated]")...)
+		cut := maxReadBytes
+		for cut > 0 && !utf8.RuneStart(data[cut]) {
+			cut--
+		}
+		data = append(bytes.ToValidUTF8(data[:cut], []byte("\uFFFD")), []byte("\n... [file truncated]")...)
+	} else {
+		data = bytes.ToValidUTF8(data, []byte("\uFFFD"))
 	}
 	rec.Success = true
 	rec.Output = string(data)
@@ -309,7 +319,7 @@ func (e *Executor) execRunCommand(ctx context.Context, rec *ToolExecutionRecord,
 		cmd.Env = append(os.Environ(), "GOWORK=off")
 	}
 	out, err := cmd.CombinedOutput()
-	rec.Output = strings.TrimSpace(string(out))
+	rec.Output = strings.TrimSpace(strings.ToValidUTF8(string(out), "\uFFFD"))
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {
 			rec.ExitCode = exitErr.ExitCode()
@@ -579,4 +589,18 @@ func displayRel(root, target string) string {
 		return target
 	}
 	return filepath.ToSlash(rel)
+}
+
+// sanitizeAndTruncateUTF8 replaces invalid UTF-8 sequences with U+FFFD and
+// truncates to at most maxBytes without splitting a multi-byte UTF-8 rune.
+func sanitizeAndTruncateUTF8(s string, maxBytes int) (string, bool) {
+	s = strings.ToValidUTF8(s, "\uFFFD")
+	if len(s) <= maxBytes {
+		return s, false
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut], true
 }
