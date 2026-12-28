@@ -2,9 +2,11 @@ package tools
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/security"
 )
@@ -104,5 +106,49 @@ func TestExecutor_RoleRestrictionAndCollaborationTools(t *testing.T) {
 	})
 	if projRec.Success || projRec.GuardRuleID != "ROLE-BOUNDARY-DEVOPS-ONLY" {
 		t.Fatalf("expected ROLE-BOUNDARY-DEVOPS-ONLY deny for product-analyst create_project, got %+v", projRec)
+	}
+}
+
+func TestExecutor_ReadFileAndTruncationPreserveValidUTF8(t *testing.T) {
+	root := t.TempDir()
+	exec, err := NewExecutor(root, "backend-developer", security.DefaultPermissionPolicy())
+	if err != nil {
+		t.Fatalf("NewExecutor failed: %v", err)
+	}
+
+	// 1. Multi-byte UTF-8 rune straddling maxOutputChars (4000 bytes)
+	// 3999 ASCII bytes + "é" (2 bytes) + padding -> naive byte slicing cuts "é" in half.
+	content := strings.Repeat("a", maxOutputChars-1) + "é" + strings.Repeat("b", 500)
+	if err := os.WriteFile(filepath.Join(root, "utf8.txt"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec := exec.Execute(context.Background(), 1, "backend-developer", ToolCall{
+		Action: ToolReadFile,
+		Params: map[string]any{"path": "utf8.txt"},
+	})
+	if !rec.Success {
+		t.Fatalf("expected read_file success, got %+v", rec)
+	}
+	if !utf8.ValidString(rec.Output) {
+		t.Fatalf("truncated output is not valid UTF-8")
+	}
+
+	// 2. Non-UTF-8 (e.g. Latin-1 / Windows-1252) bytes in a file
+	rawInvalid := []byte("hola caf\xe9 \xff mundo")
+	if err := os.WriteFile(filepath.Join(root, "latin1.txt"), rawInvalid, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec2 := exec.Execute(context.Background(), 2, "backend-developer", ToolCall{
+		Action: ToolReadFile,
+		Params: map[string]any{"path": "latin1.txt"},
+	})
+	if !rec2.Success {
+		t.Fatalf("expected read_file success on non-UTF-8 file, got %+v", rec2)
+	}
+	if !utf8.ValidString(rec2.Output) {
+		t.Fatalf("sanitized output is not valid UTF-8: %q", rec2.Output)
+	}
+	if !strings.Contains(rec2.Output, "hola caf") {
+		t.Errorf("expected readable prefix preserved, got %q", rec2.Output)
 	}
 }

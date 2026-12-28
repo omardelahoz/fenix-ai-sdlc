@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/security"
 )
@@ -254,11 +255,15 @@ func (v *CommandValidator) Run(ctx context.Context, vctx ValidationContext) Vali
 		cmd.Env = append(os.Environ(), v.Env...)
 	}
 	out, err := cmd.CombinedOutput()
-	trimmedOut := strings.TrimSpace(string(out))
+	trimmedOut := strings.TrimSpace(strings.ToValidUTF8(string(out), "\uFFFD"))
 	if err != nil {
 		msg := trimmedOut
 		if len(msg) > 240 {
-			msg = msg[:240] + "..."
+			cut := 240
+			for cut > 0 && !utf8.RuneStart(msg[cut]) {
+				cut--
+			}
+			msg = msg[:cut] + "..."
 		}
 		ev.Status = StatusFail
 		ev.Reason = fmt.Sprintf("command exited with error: %v (%s)", err, msg)
@@ -269,7 +274,11 @@ func (v *CommandValidator) Run(ctx context.Context, vctx ValidationContext) Vali
 		summary := strings.ReplaceAll(trimmedOut, "\r\n", " | ")
 		summary = strings.ReplaceAll(summary, "\n", " | ")
 		if len(summary) > 200 {
-			summary = summary[:200] + "..."
+			cut := 200
+			for cut > 0 && !utf8.RuneStart(summary[cut]) {
+				cut--
+			}
+			summary = summary[:cut] + "..."
 		}
 		ev.Reason = summary
 	} else {

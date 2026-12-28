@@ -246,5 +246,5 @@ func formatCLIPrompt(prompt contracts.Prompt) string {
 		b.WriteString(prompt.UserMessage)
 		b.WriteString("\n")
 	}
-	return b.String()
+	return strings.ToValidUTF8(b.String(), "\uFFFD")
 }
