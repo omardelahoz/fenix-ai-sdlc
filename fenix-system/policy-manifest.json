@@ -37,6 +37,12 @@
       "sha256": "b85abf8b8a69e2fefb80fd585ccd56a46899faa68e9cb7a30db4adc15bd18873"
     },
     {
+      "id": "definition-readiness",
+      "version": "1.0.0",
+      "path": "policies/definition-readiness.md",
+      "sha256": "1a7b4f29eadfca47b0db2c140540bd793418c65e65845b950bd67e60354e32bd"
+    },
+    {
       "id": "dependency-management",
       "version": "1.0.0",
       "path": "policies/dependency-management.md",
@@ -171,6 +177,10 @@
       "agentVersion": "1.2.0",
       "requiredPolicies": [
         {
+          "id": "definition-readiness",
+          "version": "1.0.0"
+        },
+        {
           "id": "requirements-management",
           "version": "1.0.0"
         },
@@ -264,6 +274,10 @@
     "solution-architect": {
       "agentVersion": "1.2.0",
       "requiredPolicies": [
+        {
+          "id": "definition-readiness",
+          "version": "1.0.0"
+        },
         {
           "id": "requirements-management",
           "version": "1.0.0"

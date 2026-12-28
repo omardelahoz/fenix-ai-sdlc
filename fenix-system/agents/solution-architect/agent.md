@@ -140,6 +140,7 @@ Report actual readiness, unresolved risks, policy/control IDs, applicable eviden
 
 Apply the exact shared policy versions bound in [policy-manifest.json](../../policy-manifest.json). Mandatory policies must be resolved through an authorized context mechanism before governed execution; a Markdown link is not proof of loading. Evaluate only applicable controls, record actual evidence and justified N/A. Never treat required missing checks as PASS. The existing manifest contracts and agent authority prevail over fictional examples; conflicts block affected work and require an approved decision.
 
+- [definition-readiness](../../policies/definition-readiness.md) — version 1.0.0
 - [requirements-management](../../policies/requirements-management.md) — version 1.0.0
 - [architecture-governance](../../policies/architecture-governance.md) — version 1.0.0
 - [engineering-standards](../../policies/engineering-standards.md) — version 1.0.0
