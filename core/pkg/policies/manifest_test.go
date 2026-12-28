@@ -14,11 +14,11 @@ func TestValidateBundle_FenixSystemRealBundle(t *testing.T) {
 		t.Fatalf("NewPolicyResolver failed on fenix-system: %v", err)
 	}
 
-	if report.PolicyCount != 17 {
-		t.Errorf("expected 17 policies, got %d", report.PolicyCount)
+	if report.PolicyCount != 18 {
+		t.Errorf("expected 18 policies, got %d", report.PolicyCount)
 	}
-	if report.ControlCount != 108 {
-		t.Errorf("expected 108 unique controls, got %d", report.ControlCount)
+	if report.ControlCount != 116 {
+		t.Errorf("expected 116 unique controls, got %d", report.ControlCount)
 	}
 	if report.AgentCount != 9 {
 		t.Errorf("expected 9 bound agents, got %d", report.AgentCount)
@@ -46,9 +46,9 @@ func TestValidateBundle_FenixSystemRealBundle(t *testing.T) {
 		"database-expert":    15,
 		"devops-engineer":    14,
 		"frontend-developer": 15,
-		"product-analyst":    10,
+		"product-analyst":    11,
 		"qa-engineer":        17,
-		"solution-architect": 15,
+		"solution-architect": 16,
 		"ui-ux-designer":     11,
 	}
 	for id, want := range expectedCounts {
