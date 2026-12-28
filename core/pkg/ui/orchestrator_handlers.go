@@ -500,7 +500,7 @@ func (s *Server) resolveExecutionMode() string {
 			return strings.TrimSpace(val)
 		}
 	}
-	return "react-json"
+	return "native-stage"
 }
 
 // handleOrchestrateCancel gracefully cancels the currently executing orchestrator run (ADR-0026).
