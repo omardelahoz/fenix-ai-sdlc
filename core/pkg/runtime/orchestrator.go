@@ -39,6 +39,8 @@ type OrchestratorPlanStep struct {
 	Goal              string           `json:"goal"`
 	RequiresHumanGate bool             `json:"requires_human_gate,omitempty"`
 	ReturnToStepIdx   *int             `json:"return_to_step_idx,omitempty"`
+	LastProvider      string           `json:"last_provider,omitempty"`
+	UpdatedAt         string           `json:"updated_at,omitempty"`
 	Status            string           `json:"status"` // Pending, Running, Completed, AwaitingUser, AwaitingGate, HandedOff, Failed
 	LoopResult        *AgentLoopResult `json:"loop_result,omitempty"`
 }
@@ -70,6 +72,7 @@ type OrchestratorPlan struct {
 	Preflight       *envcheck.PreflightReport `json:"preflight"`
 	Steps           []OrchestratorPlanStep    `json:"steps"`
 	ActiveStepIdx   int                       `json:"active_step_idx"`
+	ExecutionMode   string                    `json:"execution_mode,omitempty"` // native-stage or react-json
 	HandoffHistory  []HandoffRecord           `json:"handoff_history,omitempty"`
 	Status          string                    `json:"status"`
 }
@@ -83,6 +86,9 @@ type DynamicOrchestrator struct {
 	Board           boards.BoardProvider
 	MaxStepsPerRun  int
 	MaxHandoffs     int
+	ExecutionMode   string // "native-stage" or "react-json"
+	NativeExec      StageCommandExecutor
+	OnOutputLine    func(stageName, line string)
 	OnToolStep      func(stageName string, rec tools.ToolExecutionRecord)
 }
 
@@ -283,6 +289,10 @@ func (o *DynamicOrchestrator) ExecuteStep(ctx context.Context, plan *Orchestrato
 	step := &plan.Steps[stepIdx]
 	plan.ActiveStepIdx = stepIdx
 	step.Status = "Running"
+	step.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	if o.Provider != nil {
+		step.LastProvider = o.Provider.ProviderName()
+	}
 	plan.Status = "Running"
 
 	projAgentsDir := filepath.Join(plan.ProjectRoot, ".fenix", "agents")
@@ -320,6 +330,11 @@ func (o *DynamicOrchestrator) ExecuteStep(ctx context.Context, plan *Orchestrato
 	}
 
 	ctxMD := buildPlanContextMarkdown(plan, stepIdx)
+	if decisions, err := LoadDecisions(plan.ProjectRoot); err == nil {
+		if packet, err := WriteContinuityArtifacts(plan, stepIdx, decisions); err == nil && packet != "" {
+			ctxMD = packet
+		}
+	}
 	maxSteps := o.MaxStepsPerRun
 	if maxSteps <= 0 {
 		maxSteps = 100
@@ -341,23 +356,49 @@ func (o *DynamicOrchestrator) ExecuteStep(ctx context.Context, plan *Orchestrato
 		}
 	}
 
-	res := RunAgentLoop(ctx, AgentLoopConfig{
-		Agent:            ag,
-		Provider:         o.Provider,
-		Executor:         exec,
-		ProjectRoot:      plan.ProjectRoot,
-		Goal:             step.Goal,
-		ContextMarkdown:  ctxMD,
-		MaxSteps:         maxSteps,
-		MaxVerifyRetries: 2,
-		Verifier:         verifier,
-		History:          history,
-		OnStep: func(rec tools.ToolExecutionRecord) {
-			if o.OnToolStep != nil {
-				o.OnToolStep(step.StageName, rec)
-			}
-		},
-	})
+	var res *AgentLoopResult
+	mode := strings.ToLower(strings.TrimSpace(o.ExecutionMode))
+	if mode == "" {
+		mode = strings.ToLower(strings.TrimSpace(plan.ExecutionMode))
+	}
+	if mode == "native-stage" && o.Provider != nil {
+		if prof, ok := ResolveNativeCLIProfile(o.Provider.ProviderName(), step.AgentID); ok {
+			plan.ExecutionMode = "native-stage"
+			res = RunNativeStage(ctx, NativeStageConfig{
+				Profile:           prof,
+				Agent:             ag,
+				ProjectRoot:       plan.ProjectRoot,
+				StageName:         step.StageName,
+				Goal:              step.Goal,
+				ContinuityContext: ctxMD,
+				ExecCommand:       o.NativeExec,
+				OnOutputLine: func(line string) {
+					if o.OnOutputLine != nil {
+						o.OnOutputLine(step.StageName, line)
+					}
+				},
+			})
+		}
+	}
+	if res == nil {
+		res = RunAgentLoop(ctx, AgentLoopConfig{
+			Agent:            ag,
+			Provider:         o.Provider,
+			Executor:         exec,
+			ProjectRoot:      plan.ProjectRoot,
+			Goal:             step.Goal,
+			ContextMarkdown:  ctxMD,
+			MaxSteps:         maxSteps,
+			MaxVerifyRetries: 2,
+			Verifier:         verifier,
+			History:          history,
+			OnStep: func(rec tools.ToolExecutionRecord) {
+				if o.OnToolStep != nil {
+					o.OnToolStep(step.StageName, rec)
+				}
+			},
+		})
+	}
 
 	step.LoopResult = res
 	switch res.Status {
@@ -465,6 +506,10 @@ func (o *DynamicOrchestrator) ExecuteStep(ctx context.Context, plan *Orchestrato
 		plan.Status = "Failed"
 	}
 
+	step.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	if decisions, err := LoadDecisions(plan.ProjectRoot); err == nil {
+		_, _ = WriteContinuityArtifacts(plan, plan.ActiveStepIdx, decisions)
+	}
 	return res, nil
 }
 

@@ -19,8 +19,9 @@ import (
 
 const (
 	maxReadBytes   = 32 * 1024
-	maxOutputChars = 4000
-	cmdTimeout     = 60 * time.Second
+	maxReadOutput  = 24 * 1024
+	maxOutputChars = 8000
+	cmdTimeout     = 180 * time.Second
 )
 
 // ToolCall represents one action requested by an agent during its execution loop.
@@ -98,7 +99,11 @@ func (e *Executor) Execute(ctx context.Context, step int, agentID string, call T
 	}
 	defer func() {
 		rec.DurationMS = time.Since(start).Milliseconds()
-		if out, truncated := sanitizeAndTruncateUTF8(rec.Output, maxOutputChars); truncated {
+		limit := maxOutputChars
+		if rec.Tool == ToolReadFile {
+			limit = maxReadOutput
+		}
+		if out, truncated := sanitizeAndTruncateUTF8(rec.Output, limit); truncated {
 			rec.Output = out + "\n... [output truncated]"
 		} else {
 			rec.Output = out

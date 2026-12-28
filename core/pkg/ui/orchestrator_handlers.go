@@ -128,6 +128,10 @@ func (s *Server) handleOrchestrate(w http.ResponseWriter, r *http.Request) {
 		Policy:          s.loadProjectPermissions(activeProjID),
 		Board:           s.resolveProjectBoard(activeProjID),
 		MaxStepsPerRun:  100,
+		ExecutionMode:   s.resolveExecutionMode(),
+		OnOutputLine: func(stageName, line string) {
+			s.logEventLocked("[%s] %s", stageName, line)
+		},
 		OnToolStep: func(stageName string, rec tools.ToolExecutionRecord) {
 			s.mu.Lock()
 			s.toolLog = append(s.toolLog, rec)
@@ -224,6 +228,10 @@ func (s *Server) startOrchestratorForRequest(ctx context.Context, req runtime.Or
 		Policy:          s.loadProjectPermissions(activeProjID),
 		Board:           s.resolveProjectBoard(activeProjID),
 		MaxStepsPerRun:  100,
+		ExecutionMode:   s.resolveExecutionMode(),
+		OnOutputLine: func(stageName, line string) {
+			s.logEventLocked("[%s] %s", stageName, line)
+		},
 		OnToolStep: func(stageName string, rec tools.ToolExecutionRecord) {
 			s.mu.Lock()
 			s.toolLog = append(s.toolLog, rec)
@@ -322,6 +330,21 @@ func (s *Server) handleOrchestrateResume(w http.ResponseWriter, r *http.Request)
 		plan.Steps[idx].LoopResult = nil
 	}
 
+	// Record user answer / decision into _fenix/decisions.json for cross-model continuity
+	if plan.Steps[idx].Status == "AwaitingUser" && strings.TrimSpace(body.Answer) != "" {
+		q := ""
+		if plan.Steps[idx].LoopResult != nil {
+			q = plan.Steps[idx].LoopResult.PendingQuestion
+		}
+		_, _ = runtime.AppendDecision(plan.ProjectRoot, runtime.DecisionRecord{
+			StageName: plan.Steps[idx].StageName,
+			Type:      "ask_user",
+			Question:  q,
+			Decision:  strings.TrimSpace(body.Answer),
+			Comment:   strings.TrimSpace(body.Comment),
+		})
+	}
+
 	// Handle explicit orphan-recovery / handoff-loop-breaker actions from AwaitingUser
 	if plan.Steps[idx].Status == "AwaitingUser" {
 		ans := strings.ToLower(strings.TrimSpace(body.Answer))
@@ -354,10 +377,13 @@ func (s *Server) handleOrchestrateResume(w http.ResponseWriter, r *http.Request)
 
 	// Handle ExecutionGuard action approval if paused at AwaitingApproval
 	if plan.Steps[idx].Status == "AwaitingApproval" {
+		decLabel := "APPROVED"
 		if strings.EqualFold(body.Decision, "reject") {
+			decLabel = "DENIED"
 			body.Answer = "Human DENIED the requested action/command. " + strings.TrimSpace(body.Comment) + " Continue without running that command or propose an alternative."
 		} else {
 			if strings.EqualFold(body.Decision, "approve_always") && plan.Steps[idx].LoopResult != nil {
+				decLabel = "APPROVED_ALWAYS"
 				if cmdPrefix := extractQuotedCommandBinary(plan.Steps[idx].LoopResult.Summary); cmdPrefix != "" {
 					pol := s.loadProjectPermissions(activeProjID)
 					exists := false
@@ -379,12 +405,29 @@ func (s *Server) handleOrchestrateResume(w http.ResponseWriter, r *http.Request)
 			}
 			body.Answer = "Human APPROVED the requested action/command. " + strings.TrimSpace(body.Comment) + " Proceed and continue your task."
 		}
+		_, _ = runtime.AppendDecision(plan.ProjectRoot, runtime.DecisionRecord{
+			StageName: plan.Steps[idx].StageName,
+			Type:      "execution_guard",
+			Decision:  decLabel,
+			Comment:   strings.TrimSpace(body.Comment),
+		})
 		plan.Steps[idx].Status = "Running"
 	}
 
 	// Handle HumanGate decision if paused at AwaitingGate
 	if plan.Steps[idx].Status == "AwaitingGate" {
-		switch strings.ToLower(body.Decision) {
+		gateStage := plan.Steps[idx].StageName
+		gateDec := strings.ToLower(strings.TrimSpace(body.Decision))
+		if gateDec == "" {
+			gateDec = "approve"
+		}
+		_, _ = runtime.AppendDecision(plan.ProjectRoot, runtime.DecisionRecord{
+			StageName: gateStage,
+			Type:      "human_gate",
+			Decision:  gateDec,
+			Comment:   strings.TrimSpace(body.Comment),
+		})
+		switch gateDec {
 		case "reject":
 			plan.Steps[idx].Status = "Failed"
 			plan.Status = "Rejected"
@@ -420,6 +463,10 @@ func (s *Server) handleOrchestrateResume(w http.ResponseWriter, r *http.Request)
 		Policy:          s.loadProjectPermissions(activeProjID),
 		Board:           s.resolveProjectBoard(activeProjID),
 		MaxStepsPerRun:  100,
+		ExecutionMode:   s.resolveExecutionMode(),
+		OnOutputLine: func(stageName, line string) {
+			s.logEventLocked("[%s] %s", stageName, line)
+		},
 		OnToolStep: func(stageName string, rec tools.ToolExecutionRecord) {
 			s.mu.Lock()
 			s.toolLog = append(s.toolLog, rec)
@@ -444,9 +491,46 @@ func (s *Server) handleOrchestrateResume(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusAccepted, map[string]any{"status": "resumed", "step_idx": idx})
 }
 
+func (s *Server) resolveExecutionMode() string {
+	if env := strings.TrimSpace(os.Getenv("FENIX_EXECUTION_MODE")); env != "" {
+		return env
+	}
+	if s.db != nil {
+		if val, ok := s.db.GetSetting("execution_mode"); ok && strings.TrimSpace(val) != "" {
+			return strings.TrimSpace(val)
+		}
+	}
+	return "react-json"
+}
+
+// handleOrchestrateCancel gracefully cancels the currently executing orchestrator run (ADR-0026).
+func (s *Server) handleOrchestrateCancel(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	s.mu.Lock()
+	cancel := s.runCancel
+	running := s.running
+	s.mu.Unlock()
+	if !running || cancel == nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "no orchestrator run is currently active"})
+		return
+	}
+	cancel()
+	s.logEventLocked("orchestrator cancel requested by user")
+	writeJSON(w, http.StatusAccepted, map[string]string{"status": "cancelling"})
+}
+
 func (s *Server) runOrchestratorLoop(orch *runtime.DynamicOrchestrator, plan *runtime.OrchestratorPlan, startIdx int, initialAnswer string) {
+	ctx, cancel := context.WithCancel(context.Background())
+	s.mu.Lock()
+	s.runCancel = cancel
+	s.mu.Unlock()
 	defer func() {
+		cancel()
 		s.mu.Lock()
+		s.runCancel = nil
 		s.running = false
 		s.syncPlanToReportLocked(plan)
 		s.mu.Unlock()
@@ -454,9 +538,23 @@ func (s *Server) runOrchestratorLoop(orch *runtime.DynamicOrchestrator, plan *ru
 		s.broadcast("status.refresh", map[string]any{"status": plan.Status})
 	}()
 
-	ctx := context.Background()
 	answer := initialAnswer
 	for i := startIdx; i < len(plan.Steps); {
+		if ctx.Err() != nil {
+			step := &plan.Steps[i]
+			msg := fmt.Sprintf("Ejecución pausada por el usuario en [%d] %s (%s). Puedes reanudar cuando quieras usando _fenix/ROADMAP.md y _fenix/handoff-context.md.", i, step.StageName, step.AgentID)
+			step.Status = "AwaitingUser"
+			if step.LoopResult == nil {
+				step.LoopResult = &runtime.AgentLoopResult{AgentID: step.AgentID, AgentName: step.AgentName}
+			}
+			step.LoopResult.Status = runtime.AgentStatusAwaitingUser
+			step.LoopResult.PendingQuestion = msg
+			step.LoopResult.PendingOptions = []string{"Reanudar este paso", "Avanzar al siguiente paso"}
+			step.LoopResult.Summary = msg
+			plan.Status = "AwaitingUser"
+			s.logEventLocked("orchestrator paused by user at [%d] %s", i, step.StageName)
+			return
+		}
 		step := &plan.Steps[i]
 		s.logEventLocked("stage started: [%d] %s (%s)", i, step.StageName, step.AgentID)
 		s.broadcast("stage.started", map[string]any{"stage": step.StageName})
@@ -465,7 +563,31 @@ func (s *Server) runOrchestratorLoop(orch *runtime.DynamicOrchestrator, plan *ru
 		res, err := orch.ExecuteStep(ctx, plan, i, answer)
 		answer = ""
 
-		if err != nil {
+		if err != nil || (res != nil && res.Status == runtime.AgentStatusFailed && ctx.Err() != nil) {
+			if ctx.Err() != nil {
+				msg := fmt.Sprintf("Ejecución pausada por el usuario en [%d] %s (%s). Puedes reanudar cuando quieras usando _fenix/ROADMAP.md y _fenix/handoff-context.md.", i, step.StageName, step.AgentID)
+				step.Status = "AwaitingUser"
+				if step.LoopResult == nil {
+					step.LoopResult = &runtime.AgentLoopResult{AgentID: step.AgentID, AgentName: step.AgentName}
+				}
+				step.LoopResult.Status = runtime.AgentStatusAwaitingUser
+				step.LoopResult.PendingQuestion = msg
+				step.LoopResult.PendingOptions = []string{"Reanudar este paso", "Avanzar al siguiente paso"}
+				step.LoopResult.Summary = msg
+				step.LoopResult.Error = ""
+				plan.Status = "AwaitingUser"
+				s.mu.Lock()
+				s.syncPlanToReportLocked(plan)
+				s.mu.Unlock()
+				s.logEventLocked("orchestrator paused by user during [%d] %s", i, step.StageName)
+				s.broadcast("agent.ask_user", map[string]any{
+					"stage":    step.StageName,
+					"agent":    step.AgentID,
+					"question": msg,
+					"options":  step.LoopResult.PendingOptions,
+				})
+				return
+			}
 			plan.Status = "Failed"
 			s.mu.Lock()
 			s.syncPlanToReportLocked(plan)
@@ -604,6 +726,9 @@ func (s *Server) syncPlanToReportLocked(plan *runtime.OrchestratorPlan) {
 	s.lastReport = rep
 	s.saveActivePlanLocked(plan)
 	s.saveToolLogLocked()
+	if decisions, err := runtime.LoadDecisions(plan.ProjectRoot); err == nil {
+		_, _ = runtime.WriteContinuityArtifacts(plan, plan.ActiveStepIdx, decisions)
+	}
 }
 
 func (s *Server) saveActivePlanLocked(plan *runtime.OrchestratorPlan) {

@@ -242,9 +242,12 @@ func formatCLIPrompt(prompt contracts.Prompt) string {
 		fmt.Fprintf(&b, "### %s\n%s\n\n", msg.Role, msg.Content)
 	}
 	if prompt.UserMessage != "" {
-		b.WriteString("### Input\n")
-		b.WriteString(prompt.UserMessage)
-		b.WriteString("\n")
+		duplicate := len(prompt.Messages) > 0 && strings.TrimSpace(prompt.Messages[len(prompt.Messages)-1].Content) == strings.TrimSpace(prompt.UserMessage)
+		if !duplicate {
+			b.WriteString("### Input\n")
+			b.WriteString(prompt.UserMessage)
+			b.WriteString("\n")
+		}
 	}
 	return strings.ToValidUTF8(b.String(), "\uFFFD")
 }

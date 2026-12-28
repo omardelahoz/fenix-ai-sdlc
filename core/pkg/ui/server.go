@@ -59,7 +59,8 @@ type Server struct {
 	toolLog              []tools.ToolExecutionRecord
 	pendingClarification *clarification.Session
 	running              bool
-	runStartedAt    time.Time
+	runCancel            context.CancelFunc
+	runStartedAt         time.Time
 	activeStage     string
 	activeProc      string
 	activeRequestID string
@@ -123,6 +124,7 @@ func NewServer(workspaceDir, agentsDir, artifactsDir string, resolver ProviderRe
 		}
 	}
 
+	envcheck.RefreshProcessPath()
 	s.loadExistingReport()
 	s.loadExistingPlan()
 	if pend, err := clarification.LoadPending(filepath.Dir(s.artifactsDir)); err == nil {
@@ -167,6 +169,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/envcheck", s.handleEnvCheck)
 	mux.HandleFunc("/api/orchestrate", s.handleOrchestrate)
 	mux.HandleFunc("/api/orchestrate/resume", s.handleOrchestrateResume)
+	mux.HandleFunc("/api/orchestrate/cancel", s.handleOrchestrateCancel)
 	mux.HandleFunc("/api/integrations/azuredevops", s.handleAzureDevOpsConfig)
 	mux.HandleFunc("/api/integrations/azuredevops/test", s.handleAzureDevOpsTest)
 
@@ -940,6 +943,7 @@ func (s *Server) switchActiveProject(proj *storage.Project) {
 		_ = s.db.SetSetting("active_project_id", proj.ID)
 	}
 
+	envcheck.RefreshProcessPath()
 	s.loadExistingReport()
 	s.loadExistingPlan()
 	if pend, err := clarification.LoadPending(filepath.Dir(s.artifactsDir)); err == nil {
