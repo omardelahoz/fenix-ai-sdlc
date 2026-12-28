@@ -28,7 +28,14 @@
     .nav-pill { font-size: 0.72rem; font-weight: 800; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: #fff; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 0 10px rgba(249,115,22,0.5); }
     .topbar-proj { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--muted); }
     .topbar-proj select { width: auto; padding: 5px 10px; font-size: 0.8rem; background: var(--panel-2); border-color: var(--border); }
-    .agent-flow-card { background: #0c1220; border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; margin-bottom: 16px; overflow-x: auto; }
+    .agent-flow-card { background: #0c1220; border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; margin-bottom: 16px; }
+    .agent-flow-card.expanded { position: fixed; inset: 20px; z-index: 1200; margin: 0; display: flex; flex-direction: column; overflow: auto; box-shadow: 0 24px 60px rgba(0,0,0,0.7); }
+    .agent-graph-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+    .agent-graph-wrap { width: 100%; overflow: hidden; display: flex; justify-content: center; }
+    .agent-graph-wrap svg { width: 100%; max-width: 960px; height: auto; display: block; }
+    .agent-flow-card.expanded .agent-graph-wrap { flex: 1; align-items: center; }
+    .agent-flow-card.expanded .agent-graph-wrap svg { max-width: none; max-height: 72vh; }
+    .agent-graph-detail { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--border); font-size: 0.8rem; color: var(--text); }
     .agent-flow-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.74rem; color: var(--muted); margin-top: 8px; }
     @keyframes pulseRing { 0% { opacity: 0.85; } 50% { opacity: 0.25; } 100% { opacity: 0.85; } }
     .pulse-node { animation: pulseRing 1.4s ease-in-out infinite; }
@@ -370,22 +377,10 @@
 
             <div id="execStepper" class="stepper-circles"></div>
 
-            <!-- Live Visual Agent Handoff & Return Graph -->
-            <div class="agent-flow-card">
-              <div style="font-size:0.76rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px">Mapa en vivo de Agentes (Traspasos y Retornos)</div>
-              <div id="agentFlowGraph"></div>
-              <div class="agent-flow-legend">
-                <span>🟢 Trabajando ahora</span>
-                <span>🟡 Terminó y pasó la tarea →</span>
-                <span>🔴↩ Retorno / Re-trabajo</span>
-                <span>⏸ Esperando aprobación</span>
-                <span>⚪ Pendiente</span>
-              </div>
-            </div>
-
             <div class="subtabs">
               <button class="subtab active" data-sub="summary" onclick="setExecTab('summary')">Resumen</button>
               <button class="subtab" data-sub="tools" onclick="setExecTab('tools')">🛠 Bitácora del Agente</button>
+              <button class="subtab" data-sub="graph" onclick="setExecTab('graph')">🕸 Grafo de Agentes</button>
               <button class="subtab" data-sub="req" onclick="setExecTab('req')">Requerimientos</button>
               <button class="subtab" data-sub="agents" onclick="setExecTab('agents')">Agentes y Políticas</button>
               <button class="subtab" data-sub="deliverables" onclick="setExecTab('deliverables')">Entregables y Evidencias</button>
@@ -1069,6 +1064,30 @@
           ${rep?.generated_dir ? `<div style="margin-bottom:12px"><span class="badge green">💾 Código generado: ${esc(rep.generated_dir)} (${(rep.generated_files || []).length} archivos)</span></div>` : ''}
           ${evs.length ? `<div class="ev-table-wrap"><table class="ev-table"><thead><tr><th>Validador</th><th>Control</th><th>Comando</th><th>Estado</th><th>Evidencia</th></tr></thead><tbody>${evRows}</tbody></table></div>` : '<div style="color:var(--muted);font-size:0.84rem">Sin evidencias de validación registradas en esta etapa.</div>'}
         `;
+      } else if (currentExecTab === 'graph') {
+        box.innerHTML = `
+          <div id="agentFlowCard" class="agent-flow-card${agentGraphExpanded ? ' expanded' : ''}" style="margin-bottom:0">
+            <div class="agent-graph-toolbar">
+              <div>
+                <div style="font-size:0.76rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em">Grafo en vivo de Agentes (Traspasos, Retornos y Bloqueos)</div>
+                <div id="agentFlowStats" style="font-size:0.76rem;color:var(--muted);margin-top:2px"></div>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center">
+                <button type="button" class="secondary" style="padding:5px 10px;font-size:0.75rem" onclick="toggleAgentGraphExpand()">${agentGraphExpanded ? '↙ Contraer' : '⤢ Expandir'}</button>
+              </div>
+            </div>
+            <div id="agentFlowGraph" class="agent-graph-wrap"></div>
+            <div class="agent-flow-legend">
+              <span>🟢 Trabajando</span>
+              <span>🟡 Flujo completado →</span>
+              <span>🔵 Delegación / Handoff</span>
+              <span>🔴↩ Retorno / Re-trabajo</span>
+              <span>⊘ Auto-handoff / Ciclo bloqueado</span>
+              <span>⏸ Esperando usuario / gate</span>
+            </div>
+            <div id="agentGraphDetail" class="agent-graph-detail">Haz clic en cualquier nodo o flecha para ver el detalle de etapas, traspasos y motivos.</div>
+          </div>`;
+        renderAgentFlowGraph(rep);
       } else if (currentExecTab === 'tools') {
         const logs = (st.tool_log || []).slice().reverse();
         box.innerHTML = logs.length
@@ -1666,98 +1685,311 @@
       return primaryProc?.processor_name || hStage(stage.stage_name);
     }
 
+    let agentGraphExpanded = false;
+    let selectedGraphEdgeKey = '';
+    let lastGraphEdgesByKey = {};
+
+    function toggleAgentGraphExpand() {
+      agentGraphExpanded = !agentGraphExpanded;
+      const card = document.getElementById('agentFlowCard');
+      if (card) {
+        card.classList.toggle('expanded', agentGraphExpanded);
+      }
+      renderExecTabBody();
+    }
+
+    function selectGraphEdge(key) {
+      selectedGraphEdgeKey = key;
+      const edge = lastGraphEdgesByKey[key];
+      const detail = document.getElementById('agentGraphDetail');
+      if (!detail || !edge) return;
+      const kindMap = {
+        flow: { label: 'Flujo principal', cls: 'yellow' },
+        handoff: { label: 'Delegación / Handoff', cls: 'blue' },
+        return: { label: 'Retorno / Re-trabajo', cls: 'red' },
+        blocked_self: { label: 'Auto-handoff bloqueado', cls: 'red' },
+        blocked_cycle: { label: 'Ciclo bloqueado', cls: 'red' },
+      };
+      const km = kindMap[edge.kind] || { label: edge.kind, cls: '' };
+      const ts = edge.timestamp ? ` · ${esc(new Date(edge.timestamp).toLocaleString())}` : '';
+      detail.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+          <div><strong>${esc(edge.fromLabel)}</strong> → <strong>${esc(edge.toLabel)}</strong> <span class="badge ${km.cls}">${km.label}${edge.count > 1 ? ` ×${edge.count}` : ''}</span></div>
+          <span style="color:var(--muted);font-size:0.74rem">${ts}</span>
+        </div>
+        <div style="color:var(--muted);white-space:pre-wrap">${esc(edge.reason || 'Transición del plan.')}</div>`;
+    }
+
+    function statusPriority(status) {
+      const s = String(status || '').toLowerCase();
+      if (s === 'running') return 6;
+      if (s === 'awaitinguser' || s === 'awaitingapproval' || s === 'awaitinggate' || s === 'suspended') return 5;
+      if (s === 'failed' || s === 'rejected') return 4;
+      if (s === 'handedoff') return 3;
+      if (s === 'pending') return 2;
+      if (s === 'completed') return 1;
+      return 0;
+    }
+
+    function resolveNodeVisual(status) {
+      const s = String(status || '');
+      if (s === 'Running') return { stroke: '#22c55e', fill: 'rgba(34,197,94,0.16)', dot: '#22c55e', label: 'Trabajando...' };
+      if (s === 'Completed') return { stroke: '#eab308', fill: 'rgba(234,179,8,0.13)', dot: '#eab308', label: 'Completado' };
+      if (s === 'HandedOff') return { stroke: '#38bdf8', fill: 'rgba(56,189,248,0.14)', dot: '#38bdf8', label: 'Traspasado' };
+      if (s === 'Suspended' || s === 'AwaitingUser' || s === 'AwaitingApproval' || s === 'AwaitingGate') {
+        return { stroke: '#f97316', fill: 'rgba(249,115,22,0.15)', dot: '#f97316', label: '⏸ Esperando' };
+      }
+      if (s === 'Failed' || s === 'Rejected') return { stroke: '#ef4444', fill: 'rgba(239,68,68,0.15)', dot: '#ef4444', label: s };
+      return { stroke: '#475569', fill: '#131a2a', dot: '#64748b', label: 'Pendiente' };
+    }
+
+    function extractHandoffTargetFromLog(rec, knownIds) {
+      const txt = `${rec?.summary || ''} ${rec?.output || ''}`.toLowerCase();
+      for (const id of knownIds) {
+        if (txt.includes(`a ${id.toLowerCase()}`) || txt.includes(`to ${id.toLowerCase()}`) || txt.includes(`→ ${id.toLowerCase()}`)) {
+          return id;
+        }
+      }
+      return '';
+    }
+
     function renderAgentFlowGraph(rep) {
       const el = document.getElementById('agentFlowGraph');
       if (!el) return;
-      const stages = rep?.stages || [];
-      if (stages.length === 0) {
-        el.innerHTML = '<div style="color:var(--muted);font-size:0.8rem;padding:8px 0">Inicia una ejecución para ver el flujo en vivo entre agentes.</div>';
+      const statsEl = document.getElementById('agentFlowStats');
+      const plan = st?.orchestrator_plan;
+      const rawItems = (plan?.steps?.length ? plan.steps : (rep?.stages || []).map(s => ({
+        stage_name: s.stage_name,
+        agent_id: s.processors?.[0]?.agent_id || s.stage_name.toLowerCase(),
+        agent_name: resolveAgentDisplay(s, s.processors?.[0] || {}),
+        status: s.status,
+      })));
+
+      if (rawItems.length === 0) {
+        el.innerHTML = '<div style="color:var(--muted);font-size:0.8rem;padding:18px 0">Inicia una ejecución para ver el grafo interconectado entre agentes.</div>';
+        if (statsEl) statsEl.textContent = '';
         return;
       }
 
-      // Detect stages that had human request_changes returns
-      const reworkStages = new Set(
-        (st.approvals || []).filter(a => a.decision === 'request_changes').map(a => a.stage_name)
-      );
+      // 1. Deduplicate into unique agent nodes preserving first-seen order
+      const nodeMap = new Map();
+      const nodes = [];
+      rawItems.forEach((it, idx) => {
+        const id = it.agent_id || it.stage_name;
+        let node = nodeMap.get(id);
+        if (!node) {
+          node = {
+            id,
+            label: it.agent_name || id,
+            stages: [],
+            stageIndices: [],
+            status: it.status,
+          };
+          nodeMap.set(id, node);
+          nodes.push(node);
+        }
+        node.stages.push(it.stage_name);
+        node.stageIndices.push(idx);
+        if (statusPriority(it.status) > statusPriority(node.status)) {
+          node.status = it.status;
+        }
+      });
 
-      const nodeW = 192, nodeH = 74, gapX = 48, padX = 20, topY = 46;
-      const totalW = Math.max(660, padX * 2 + stages.length * nodeW + (stages.length - 1) * gapX);
-      const totalH = 144;
+      // 2. Elliptical ring layout fitting all agents on one screen without horizontal scroll
+      const W = 920, H = 430, cx = W / 2, cy = H / 2;
+      const rx = nodes.length <= 4 ? 250 : 345;
+      const ry = nodes.length <= 4 ? 105 : 148;
+      const nodeW = 156, nodeH = 58;
+      const startAngle = -Math.PI * 0.78;
+      nodes.forEach((n, i) => {
+        const angle = nodes.length === 1 ? -Math.PI / 2 : startAngle + (2 * Math.PI * i) / nodes.length;
+        n.x = cx + rx * Math.cos(angle);
+        n.y = cy + ry * Math.sin(angle);
+        n.angle = angle;
+      });
 
-      let defs = `<defs>
-        <marker id="arrowYellow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-          <path d="M 0 1 L 10 5 L 0 9 z" fill="#eab308" />
-        </marker>
-        <marker id="arrowMuted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-          <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155" />
-        </marker>
-        <marker id="arrowReturn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-          <path d="M 0 1 L 10 5 L 0 9 z" fill="#f43f5e" />
-        </marker>
+      // 3. Aggregate directed edges
+      const edgeMap = new Map();
+      const addEdge = (fromId, toId, kind, reason, timestamp) => {
+        if (!nodeMap.has(fromId) || !nodeMap.has(toId)) return;
+        const key = `${fromId}=>${toId}::${kind}`;
+        let e = edgeMap.get(key);
+        if (!e) {
+          e = {
+            key,
+            fromId,
+            toId,
+            fromLabel: nodeMap.get(fromId).label,
+            toLabel: nodeMap.get(toId).label,
+            kind,
+            count: 0,
+            reason: '',
+            timestamp: '',
+          };
+          edgeMap.set(key, e);
+        }
+        e.count += 1;
+        if (reason) e.reason = reason;
+        if (timestamp) e.timestamp = timestamp;
+      };
+
+      // Primary sequential flow edges between consecutive distinct agents
+      for (let i = 0; i < rawItems.length - 1; i++) {
+        const curId = rawItems[i].agent_id || rawItems[i].stage_name;
+        const nxtId = rawItems[i + 1].agent_id || rawItems[i + 1].stage_name;
+        if (curId !== nxtId) {
+          const isDone = rawItems[i].status === 'Completed';
+          addEdge(curId, nxtId, isDone ? 'flow_done' : 'flow', `Flujo principal: ${hStage(rawItems[i].stage_name)} → ${hStage(rawItems[i + 1].stage_name)}`, '');
+        }
+      }
+
+      // Recorded handoffs / returns / blocked loops from DynamicOrchestrator
+      const handoffs = plan?.handoff_history || [];
+      let realTransfers = 0;
+      if (handoffs.length > 0) {
+        handoffs.forEach(h => {
+          const kind = h.kind || (h.to_step_idx < h.from_step_idx ? 'return' : 'handoff');
+          addEdge(h.from_agent_id, h.to_agent_id, kind, h.reason || '', h.timestamp || '');
+          realTransfers++;
+        });
+      } else {
+        // Fallback for older runs before handoff_history existed: inspect tool_log handoffs
+        const knownIds = nodes.map(n => n.id);
+        (st?.tool_log || []).forEach(rec => {
+          if (rec.tool === 'handoff') {
+            const targetId = extractHandoffTargetFromLog(rec, knownIds);
+            if (targetId && nodeMap.has(rec.agent_id)) {
+              const kind = rec.agent_id === targetId ? 'blocked_self' : 'handoff';
+              addEdge(rec.agent_id, targetId, kind, rec.summary || rec.output || '', rec.timestamp || '');
+              realTransfers++;
+            }
+          }
+        });
+      }
+
+      // Human request_changes returns -> self-return edge
+      (st?.approvals || []).filter(a => a.decision === 'request_changes').forEach(a => {
+        const item = rawItems.find(it => it.stage_name === a.stage_name);
+        if (item) {
+          const id = item.agent_id || item.stage_name;
+          addEdge(id, id, 'return', a.comment || 'Cambios solicitados en revisión humana', a.timestamp || '');
+          realTransfers++;
+        }
+      });
+
+      const edges = Array.from(edgeMap.values());
+      // Track pair directions so bidirectional curves never overlap
+      const pairKeys = new Set(edges.filter(e => e.fromId !== e.toId).map(e => `${e.fromId}|${e.toId}`));
+      lastGraphEdgesByKey = {};
+      edges.forEach(e => {
+        if (e.kind === 'flow_done') e.displayKind = 'flow';
+        else e.displayKind = e.kind;
+        lastGraphEdgesByKey[e.key] = { ...e, kind: e.displayKind };
+      });
+
+      if (statsEl) {
+        const blockedCount = edges.filter(e => e.kind === 'blocked_self' || e.kind === 'blocked_cycle').reduce((acc, e) => acc + e.count, 0);
+        statsEl.textContent = `${nodes.length} agentes únicos · ${realTransfers} traspaso${realTransfers === 1 ? '' : 's'}/retorno${realTransfers === 1 ? '' : 's'}${blockedCount ? ` · ${blockedCount} bloqueado${blockedCount === 1 ? '' : 's'}` : ''}`;
+      }
+
+      const defs = `<defs>
+        <marker id="gArrowMuted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#475569" /></marker>
+        <marker id="gArrowYellow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#eab308" /></marker>
+        <marker id="gArrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8" /></marker>
+        <marker id="gArrowRed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#f43f5e" /></marker>
       </defs>`;
 
+      const trimToBox = (fromX, fromY, toX, toY, hw, hh) => {
+        const dx = toX - fromX, dy = toY - fromY;
+        if (!dx && !dy) return { x: toX, y: toY };
+        const scale = Math.min(Math.abs(dx) > 0 ? hw / Math.abs(dx) : Infinity, Math.abs(dy) > 0 ? hh / Math.abs(dy) : Infinity);
+        return { x: fromX + dx * scale, y: fromY + dy * scale };
+      };
+
       let edgesSvg = '';
-      let arcsSvg = '';
+      let labelsSvg = '';
+      // Draw subtle flow edges first so handoff/return curves stay crisp on top
+      const sortedEdges = edges.slice().sort((a, b) => (a.kind.startsWith('flow') ? -1 : 1) - (b.kind.startsWith('flow') ? -1 : 1));
+      sortedEdges.forEach((e, idx) => {
+        const a = nodeMap.get(e.fromId);
+        const b = nodeMap.get(e.toId);
+        let stroke = '#334155', width = 1.5, dash = '', marker = 'gArrowMuted', opacity = 0.55, badgeColor = '#cbd5e1';
+        if (e.kind === 'flow_done') { stroke = '#eab308'; width = 2.2; marker = 'gArrowYellow'; opacity = 0.85; badgeColor = '#fde047'; }
+        else if (e.kind === 'handoff') { stroke = '#38bdf8'; width = 2.5; marker = 'gArrowBlue'; opacity = 0.95; badgeColor = '#7dd3fc'; }
+        else if (e.kind === 'return') { stroke = '#f43f5e'; width = 2.4; dash = '6 4'; marker = 'gArrowRed'; opacity = 0.95; badgeColor = '#fda4af'; }
+        else if (e.kind === 'blocked_self' || e.kind === 'blocked_cycle') { stroke = '#ef4444'; width = 2.8; dash = '3 3'; marker = 'gArrowRed'; opacity = 1; badgeColor = '#fca5a5'; }
+        const isSel = selectedGraphEdgeKey === e.key;
+        if (isSel) { width += 1.2; opacity = 1; }
+        const safeKey = esc(e.key).replace(/'/g, '&#39;');
+
+        if (a.id === b.id) {
+          // Radial self-loop outside the ring
+          const ux = Math.cos(a.angle), uy = Math.sin(a.angle);
+          const sx = a.x + ux * (nodeW / 2 - 12) - uy * 12;
+          const sy = a.y + uy * (nodeH / 2 - 4) + ux * 12;
+          const ex = a.x + ux * (nodeW / 2 - 12) + uy * 12;
+          const ey = a.y + uy * (nodeH / 2 - 4) - ux * 12;
+          const c1x = a.x + ux * (nodeW / 2 + 48) - uy * 30;
+          const c1y = a.y + uy * (nodeH / 2 + 48) + ux * 30;
+          const c2x = a.x + ux * (nodeW / 2 + 48) + uy * 30;
+          const c2y = a.y + uy * (nodeH / 2 + 48) - ux * 30;
+          const d = `M ${sx.toFixed(1)} ${sy.toFixed(1)} C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+          const lx = (c1x + c2x) / 2, ly = (c1y + c2y) / 2;
+          const tag = e.kind === 'blocked_self' ? `⊘${e.count > 1 ? ' ×' + e.count : ''}` : `↩${e.count > 1 ? ' ×' + e.count : ''}`;
+          edgesSvg += `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${width}" stroke-dasharray="${dash}" stroke-opacity="${opacity}" marker-end="url(#${marker})" />`;
+          edgesSvg += `<path d="${d}" fill="none" stroke="transparent" stroke-width="14" style="cursor:pointer" onclick="selectGraphEdge('${safeKey}')" />`;
+          labelsSvg += `<g style="cursor:pointer" onclick="selectGraphEdge('${safeKey}')"><rect x="${lx - 18}" y="${ly - 9}" width="36" height="18" rx="9" fill="#0f172a" stroke="${stroke}" stroke-width="1.2" /><text x="${lx}" y="${ly + 3.5}" text-anchor="middle" fill="${badgeColor}" font-size="9.5" font-weight="700">${tag}</text></g>`;
+          return;
+        }
+
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const nx = -dy / dist, ny = dx / dist;
+        const hasReverse = pairKeys.has(`${e.toId}|${e.fromId}`);
+        const isSpecial = !e.kind.startsWith('flow');
+        const curve = isSpecial ? (hasReverse ? 42 : 28) : (hasReverse ? 24 : 0);
+        const mx = (a.x + b.x) / 2 + nx * curve;
+        const my = (a.y + b.y) / 2 + ny * curve;
+
+        const p1 = trimToBox(a.x, a.y, mx, my, nodeW / 2 + 4, nodeH / 2 + 4);
+        const p2 = trimToBox(b.x, b.y, mx, my, nodeW / 2 + 6, nodeH / 2 + 6);
+        const d = `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} Q ${mx.toFixed(1)} ${my.toFixed(1)} ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+        edgesSvg += `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${width}" stroke-dasharray="${dash}" stroke-opacity="${opacity}" marker-end="url(#${marker})" />`;
+        edgesSvg += `<path d="${d}" fill="none" stroke="transparent" stroke-width="12" style="cursor:pointer" onclick="selectGraphEdge('${safeKey}')" />`;
+
+        if (isSpecial) {
+          const lx = 0.25 * p1.x + 0.5 * mx + 0.25 * p2.x;
+          const ly = 0.25 * p1.y + 0.5 * my + 0.25 * p2.y;
+          const sym = e.kind === 'blocked_cycle' ? '⊘' : e.kind === 'return' ? '↩' : '⇄';
+          const tag = `${sym}${e.count > 1 ? ' ×' + e.count : ''}`;
+          labelsSvg += `<g style="cursor:pointer" onclick="selectGraphEdge('${safeKey}')"><rect x="${lx - 18}" y="${ly - 9}" width="36" height="18" rx="9" fill="#0f172a" stroke="${stroke}" stroke-width="1.2" /><text x="${lx}" y="${ly + 3.5}" text-anchor="middle" fill="${badgeColor}" font-size="9.5" font-weight="700">${tag}</text></g>`;
+        }
+      });
+
       let nodesSvg = '';
-
-      stages.forEach((s, i) => {
-        const x = padX + i * (nodeW + gapX);
-        const y = topY;
-        const procs = s.processors || [];
-        const primaryProc = procs[0] || {};
-        const agentName = resolveAgentDisplay(s, primaryProc);
-        const activityLabel = STAGE_ACTIVITIES[s.stage_name] || hStage(s.stage_name);
-        const healCount = procs.reduce((acc, p) => acc + (p.self_heal_attempts || 0), 0);
-        const extraAttempts = procs.reduce((acc, p) => acc + Math.max(0, (p.attempts || 1) - 1), 0);
-        const wasReturned = reworkStages.has(s.stage_name) || extraAttempts > 0;
-
-        // Forward handoff arrow to next agent
-        if (i < stages.length - 1) {
-          const x1 = x + nodeW;
-          const x2 = x + nodeW + gapX - 4;
-          const midY = y + nodeH / 2;
-          const handedOff = s.status === 'Completed';
-          edgesSvg += `<line x1="${x1}" y1="${midY}" x2="${x2}" y2="${midY}" stroke="${handedOff ? '#eab308' : '#334155'}" stroke-width="${handedOff ? 2.6 : 1.8}" marker-end="url(#${handedOff ? 'arrowYellow' : 'arrowMuted'})" />`;
-        }
-
-        // Self-healing return arc from Testing back to previous Implementation agent
-        if (healCount > 0 && i > 0) {
-          const prevX = padX + (i - 1) * (nodeW + gapX) + nodeW / 2;
-          const curX = x + nodeW / 2;
-          const midX = (prevX + curX) / 2;
-          arcsSvg += `<path d="M ${curX} ${y - 2} Q ${midX} 4 ${prevX} ${y - 4}" fill="none" stroke="#f43f5e" stroke-width="2.2" stroke-dasharray="5 3" marker-end="url(#arrowReturn)" />`;
-          arcsSvg += `<text x="${midX}" y="14" text-anchor="middle" fill="#fda4af" font-size="10" font-weight="700">↩ Retorno / Fix (x${healCount})</text>`;
-        } else if (wasReturned) {
-          const cx = x + nodeW / 2;
-          arcsSvg += `<path d="M ${cx + 22} ${y - 2} C ${cx + 30} 6, ${cx - 30} 6, ${cx - 22} ${y - 4}" fill="none" stroke="#f43f5e" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arrowReturn)" />`;
-          arcsSvg += `<text x="${cx}" y="14" text-anchor="middle" fill="#fda4af" font-size="10" font-weight="700">↩ Re-trabajo</text>`;
-        }
-
-        // Colors: Green = Working, Yellow = Completed & Handed off, Orange = Gate Suspended, Red = Failed, Gray = Pending
-        let stroke = '#334155', fill = '#131a2a', dotColor = '#64748b', statusTxt = s.status;
-        let pulse = '';
-        if (s.status === 'Running') {
-          stroke = '#22c55e'; fill = 'rgba(34,197,94,0.14)'; dotColor = '#22c55e'; statusTxt = 'Trabajando ahora...';
-          pulse = `<rect x="${x - 3}" y="${y - 3}" width="${nodeW + 6}" height="${nodeH + 6}" rx="12" fill="none" stroke="#22c55e" stroke-width="2" class="pulse-node" />`;
-        } else if (s.status === 'Completed') {
-          stroke = '#eab308'; fill = 'rgba(234,179,8,0.12)'; dotColor = '#eab308'; statusTxt = i < stages.length - 1 ? 'Entregó y pasó →' : 'Finalizado ✓';
-        } else if (s.status === 'Suspended') {
-          stroke = '#f97316'; fill = 'rgba(249,115,22,0.14)'; dotColor = '#f97316'; statusTxt = '⏸ Esperando aprobación';
-        } else if (s.status === 'Failed' || s.status === 'Rejected') {
-          stroke = '#ef4444'; fill = 'rgba(239,68,68,0.14)'; dotColor = '#ef4444';
-        }
-
-        nodesSvg += `<g style="cursor:pointer" onclick="selectedStageName='${s.stage_name}';renderExecution(st.last_report)">
+      nodes.forEach(n => {
+        const v = resolveNodeVisual(n.status);
+        const x = n.x - nodeW / 2, y = n.y - nodeH / 2;
+        const isSel = n.stages.includes(selectedStageName);
+        const stageText = n.stages.map(hStage).join(' · ');
+        const safeStage = esc(n.stages[0] || '').replace(/'/g, '&#39;');
+        const pulse = n.status === 'Running'
+          ? `<rect x="${x - 3}" y="${y - 3}" width="${nodeW + 6}" height="${nodeH + 6}" rx="14" fill="none" stroke="#22c55e" stroke-width="2" class="pulse-node" />`
+          : (isSel ? `<rect x="${x - 2}" y="${y - 2}" width="${nodeW + 4}" height="${nodeH + 4}" rx="13" fill="none" stroke="#fff" stroke-width="1.5" stroke-opacity="0.7" />` : '');
+        nodesSvg += `<g style="cursor:pointer" onclick="selectedStageName='${safeStage}';renderExecution(st.last_report)">
           ${pulse}
-          <rect x="${x}" y="${y}" width="${nodeW}" height="${nodeH}" rx="10" fill="${fill}" stroke="${stroke}" stroke-width="2" />
-          <circle cx="${x + 14}" cy="${y + 20}" r="5" fill="${dotColor}" />
-          <text x="${x + 25}" y="${y + 24}" fill="#ffffff" font-size="12" font-weight="700">🤖 ${esc(agentName.slice(0, 20))}</text>
-          <text x="${x + 12}" y="${y + 43}" fill="#cbd5e1" font-size="10">${esc(activityLabel.slice(0, 28))}</text>
-          <text x="${x + 12}" y="${y + 60}" fill="${dotColor}" font-size="9.5" font-weight="700">${esc(statusTxt)}</text>
+          <rect x="${x}" y="${y}" width="${nodeW}" height="${nodeH}" rx="11" fill="${v.fill}" stroke="${v.stroke}" stroke-width="${isSel ? 2.4 : 1.8}" />
+          <circle cx="${x + 12}" cy="${y + 17}" r="4.5" fill="${v.dot}" />
+          <text x="${x + 22}" y="${y + 21}" fill="#ffffff" font-size="11" font-weight="700">${esc(n.label.slice(0, 19))}</text>
+          <text x="${x + 12}" y="${y + 36}" fill="#cbd5e1" font-size="9.2">${esc(stageText.slice(0, 24))}</text>
+          <text x="${x + 12}" y="${y + 50}" fill="${v.dot}" font-size="8.8" font-weight="700">${esc(v.label)}</text>
         </g>`;
       });
 
-      el.innerHTML = `<svg width="${totalW}" height="${totalH}" viewBox="0 0 ${totalW} ${totalH}" style="display:block">${defs}${edgesSvg}${arcsSvg}${nodesSvg}</svg>`;
+      el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${defs}${edgesSvg}${nodesSvg}${labelsSvg}</svg>`;
+      if (selectedGraphEdgeKey && lastGraphEdgesByKey[selectedGraphEdgeKey]) {
+        selectGraphEdge(selectedGraphEdgeKey);
+      }
     }
 
     let currentAgentFiles = {};

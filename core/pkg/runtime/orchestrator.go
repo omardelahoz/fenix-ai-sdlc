@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/agents"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/boards"
@@ -42,18 +43,35 @@ type OrchestratorPlanStep struct {
 	LoopResult        *AgentLoopResult `json:"loop_result,omitempty"`
 }
 
+// HandoffRecord tracks an agent-to-agent handoff, automatic return, or blocked loop event for auditing and graph visualization.
+type HandoffRecord struct {
+	FromStepIdx int    `json:"from_step_idx"`
+	FromAgentID string `json:"from_agent_id"`
+	ToStepIdx   int    `json:"to_step_idx"`
+	ToAgentID   string `json:"to_agent_id"`
+	Kind        string `json:"kind,omitempty"` // handoff, return, blocked_self, blocked_cycle
+	Reason      string `json:"reason,omitempty"`
+	Timestamp   string `json:"timestamp,omitempty"`
+}
+
+const (
+	defaultMaxTotalHandoffs = 6
+	defaultMaxSameHandoff   = 1
+)
+
 // OrchestratorPlan is the adaptive, non-template execution plan synthesized for a project & request.
 type OrchestratorPlan struct {
-	ProjectName     string                   `json:"project_name"`
-	ProjectRoot     string                   `json:"project_root"`
-	IsBrownfield    bool                     `json:"is_brownfield"`
-	WorkingBranch   string                   `json:"working_branch,omitempty"`
-	DetectedStacks  []string                 `json:"detected_stacks,omitempty"`
-	RequestedStacks []string                 `json:"requested_stacks,omitempty"`
+	ProjectName     string                    `json:"project_name"`
+	ProjectRoot     string                    `json:"project_root"`
+	IsBrownfield    bool                      `json:"is_brownfield"`
+	WorkingBranch   string                    `json:"working_branch,omitempty"`
+	DetectedStacks  []string                  `json:"detected_stacks,omitempty"`
+	RequestedStacks []string                  `json:"requested_stacks,omitempty"`
 	Preflight       *envcheck.PreflightReport `json:"preflight"`
-	Steps           []OrchestratorPlanStep   `json:"steps"`
-	ActiveStepIdx   int                      `json:"active_step_idx"`
-	Status          string                   `json:"status"`
+	Steps           []OrchestratorPlanStep    `json:"steps"`
+	ActiveStepIdx   int                       `json:"active_step_idx"`
+	HandoffHistory  []HandoffRecord           `json:"handoff_history,omitempty"`
+	Status          string                    `json:"status"`
 }
 
 // DynamicOrchestrator replaces static workflow templates with an adaptive, self-verifying SDLC planner (ADR-0023).
@@ -64,6 +82,7 @@ type DynamicOrchestrator struct {
 	EnvProbe        envcheck.ProbeFunc
 	Board           boards.BoardProvider
 	MaxStepsPerRun  int
+	MaxHandoffs     int
 	OnToolStep      func(stageName string, rec tools.ToolExecutionRecord)
 }
 
@@ -356,28 +375,129 @@ func (o *DynamicOrchestrator) ExecuteStep(ctx context.Context, plan *Orchestrato
 		step.Status = "AwaitingApproval"
 		plan.Status = "AwaitingApproval"
 	case AgentStatusHandedOff:
-		step.Status = "HandedOff"
-		// Rewind or jump ActiveStepIdx if the handoff target exists in the plan.
-		for i := range plan.Steps {
-			if strings.EqualFold(plan.Steps[i].AgentID, res.HandoffTarget) || strings.EqualFold(plan.Steps[i].StageName, res.HandoffTarget) {
-				plan.Steps[i].Goal += fmt.Sprintf("\n\n[Handoff from %s]: %s", step.AgentID, res.HandoffReason)
-				plan.Steps[i].Status = "Pending"
-				plan.Steps[i].LoopResult = nil
-				// If handing off forward (e.g. Architecture -> DevOps for repo setup), remember to return back here!
-				if i > stepIdx {
-					ret := stepIdx
-					plan.Steps[i].ReturnToStepIdx = &ret
+		now := time.Now().UTC().Format(time.RFC3339)
+		targetIdx := resolveHandoffTargetIdx(plan.Steps, stepIdx, res.HandoffTarget)
+		if targetIdx == stepIdx {
+			plan.HandoffHistory = append(plan.HandoffHistory, HandoffRecord{
+				FromStepIdx: stepIdx,
+				FromAgentID: step.AgentID,
+				ToStepIdx:   targetIdx,
+				ToAgentID:   step.AgentID,
+				Kind:        "blocked_self",
+				Reason:      res.HandoffReason,
+				Timestamp:   now,
+			})
+			q := fmt.Sprintf("Handoff bloqueado: %s (%s) intentó transferirse la tarea a sí mismo (%s). Motivo: %s",
+				step.StageName, step.AgentID, res.HandoffTarget, res.HandoffReason)
+			res.Status = AgentStatusAwaitingUser
+			res.PendingQuestion = q
+			res.PendingOptions = []string{"Reanudar este paso", "Avanzar al siguiente paso"}
+			res.Summary = q
+			step.Status = "AwaitingUser"
+			plan.Status = "AwaitingUser"
+			break
+		}
+		if targetIdx >= 0 {
+			maxHandoffs := o.MaxHandoffs
+			if maxHandoffs <= 0 {
+				maxHandoffs = defaultMaxTotalHandoffs
+			}
+			sameEdgeCount := 0
+			executedHandoffs := 0
+			for _, h := range plan.HandoffHistory {
+				if h.Kind == "blocked_self" || h.Kind == "blocked_cycle" {
+					continue
 				}
-				plan.ActiveStepIdx = i
+				executedHandoffs++
+				if h.FromStepIdx == stepIdx && h.ToStepIdx == targetIdx {
+					sameEdgeCount++
+				}
+			}
+			if sameEdgeCount >= defaultMaxSameHandoff || executedHandoffs >= maxHandoffs {
+				targetStep := plan.Steps[targetIdx]
+				plan.HandoffHistory = append(plan.HandoffHistory, HandoffRecord{
+					FromStepIdx: stepIdx,
+					FromAgentID: step.AgentID,
+					ToStepIdx:   targetIdx,
+					ToAgentID:   targetStep.AgentID,
+					Kind:        "blocked_cycle",
+					Reason:      res.HandoffReason,
+					Timestamp:   now,
+				})
+				q := fmt.Sprintf("Bucle de handoffs detenido (%d transferencias acumuladas): %s (%s) intentó volver a transferir a %s (%s). Motivo: %s",
+					executedHandoffs, step.StageName, step.AgentID, targetStep.StageName, targetStep.AgentID, res.HandoffReason)
+				res.Status = AgentStatusAwaitingUser
+				res.PendingQuestion = q
+				res.PendingOptions = []string{"Reanudar este paso", "Avanzar al siguiente paso"}
+				res.Summary = q
+				step.Status = "AwaitingUser"
+				plan.Status = "AwaitingUser"
 				break
 			}
+			step.Status = "HandedOff"
+			kind := "handoff"
+			if targetIdx < stepIdx {
+				kind = "return"
+			}
+			plan.HandoffHistory = append(plan.HandoffHistory, HandoffRecord{
+				FromStepIdx: stepIdx,
+				FromAgentID: step.AgentID,
+				ToStepIdx:   targetIdx,
+				ToAgentID:   plan.Steps[targetIdx].AgentID,
+				Kind:        kind,
+				Reason:      res.HandoffReason,
+				Timestamp:   now,
+			})
+			plan.Steps[targetIdx].Goal += fmt.Sprintf("\n\n[Handoff from %s]: %s", step.AgentID, res.HandoffReason)
+			plan.Steps[targetIdx].Status = "Pending"
+			plan.Steps[targetIdx].LoopResult = nil
+			// If handing off forward (e.g. Architecture -> DevOps for repo setup), remember to return back here!
+			if targetIdx > stepIdx {
+				ret := stepIdx
+				plan.Steps[targetIdx].ReturnToStepIdx = &ret
+			}
+			plan.ActiveStepIdx = targetIdx
+			break
 		}
+		step.Status = "HandedOff"
 	default:
 		step.Status = "Failed"
 		plan.Status = "Failed"
 	}
 
 	return res, nil
+}
+
+func resolveHandoffTargetIdx(steps []OrchestratorPlanStep, currentIdx int, target string) int {
+	trimmed := strings.TrimSpace(target)
+	if trimmed == "" {
+		return -1
+	}
+	// 1. Exact StageName match takes priority over shared AgentID (e.g. Discovery vs Requirements).
+	for i := range steps {
+		if strings.EqualFold(steps[i].StageName, trimmed) {
+			return i
+		}
+	}
+	// 2. Prefer a non-completed, non-self step matching AgentID.
+	for i := range steps {
+		if i != currentIdx && steps[i].Status != "Completed" && strings.EqualFold(steps[i].AgentID, trimmed) {
+			return i
+		}
+	}
+	// 3. Fallback to any other step matching AgentID.
+	for i := range steps {
+		if i != currentIdx && strings.EqualFold(steps[i].AgentID, trimmed) {
+			return i
+		}
+	}
+	// 4. Finally detect explicit self-handoff so the caller can pause instead of ignoring it.
+	for i := range steps {
+		if strings.EqualFold(steps[i].AgentID, trimmed) {
+			return i
+		}
+	}
+	return -1
 }
 
 func buildPlanContextMarkdown(plan *OrchestratorPlan, currentIdx int) string {
@@ -393,6 +513,18 @@ func buildPlanContextMarkdown(plan *OrchestratorPlan, currentIdx int) string {
 	}
 	if plan.Preflight != nil {
 		b.WriteString("\n" + plan.Preflight.FormatMarkdown() + "\n")
+	}
+	if len(plan.Steps) > 0 {
+		b.WriteString("\n### Authoritative DynamicOrchestrator Plan State\n")
+		b.WriteString("This plan (`_fenix/artifacts/orchestrator-plan.json`) is the live execution state. ")
+		b.WriteString("Do NOT block or hand off asking for external `EngineeringIR`, `policy-manifest.json`, or SQLite approval rows when prior stages are already marked `Completed` and deliverables exist on disk; inspect the real project files and continue.\n")
+		for i, st := range plan.Steps {
+			marker := ""
+			if i == currentIdx {
+				marker = " ← current"
+			}
+			b.WriteString(fmt.Sprintf("- [%d] **%s** (`%s`): `%s`%s\n", i, st.StageName, st.AgentID, st.Status, marker))
+		}
 	}
 	if currentIdx > 0 {
 		b.WriteString("\n### Completed Previous Steps\n")
