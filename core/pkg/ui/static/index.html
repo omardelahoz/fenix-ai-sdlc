@@ -1844,28 +1844,36 @@
       }
 
       // Recorded handoffs / returns / blocked loops from DynamicOrchestrator
+      // ALWAYS merge handoff_history WITH tool_log handoffs (deduplicated) so earlier transfers remain visible!
+      const seenTransferKeys = new Set();
+      const normalizeReason = (r) => String(r || '').toLowerCase().replace(/^transfirió tarea a [^:]+:\s*/i, '').replace(/^transferred task to [^:]+:\s*/i, '').trim().slice(0, 80);
       const handoffs = plan?.handoff_history || [];
       let realTransfers = 0;
-      if (handoffs.length > 0) {
-        handoffs.forEach(h => {
-          const kind = h.kind || (h.to_step_idx < h.from_step_idx ? 'return' : 'handoff');
-          addEdge(h.from_agent_id, h.to_agent_id, kind, h.reason || '', h.timestamp || '');
-          realTransfers++;
-        });
-      } else {
-        // Fallback for older runs before handoff_history existed: inspect tool_log handoffs
-        const knownIds = nodes.map(n => n.id);
-        (st?.tool_log || []).forEach(rec => {
-          if (rec.tool === 'handoff') {
-            const targetId = extractHandoffTargetFromLog(rec, knownIds);
-            if (targetId && nodeMap.has(rec.agent_id)) {
-              const kind = rec.agent_id === targetId ? 'blocked_self' : 'handoff';
-              addEdge(rec.agent_id, targetId, kind, rec.summary || rec.output || '', rec.timestamp || '');
-              realTransfers++;
-            }
+
+      handoffs.forEach(h => {
+        const kind = h.kind || (h.to_step_idx < h.from_step_idx ? 'return' : 'handoff');
+        const sig = `${h.from_agent_id}|${h.to_agent_id}|${normalizeReason(h.reason)}`;
+        seenTransferKeys.add(sig);
+        addEdge(h.from_agent_id, h.to_agent_id, kind, h.reason || '', h.timestamp || '');
+        realTransfers++;
+      });
+
+      const knownIds = nodes.map(n => n.id);
+      (st?.tool_log || []).forEach(rec => {
+        if (rec.tool === 'handoff') {
+          const targetId = extractHandoffTargetFromLog(rec, knownIds);
+          if (targetId && nodeMap.has(rec.agent_id)) {
+            const sig = `${rec.agent_id}|${targetId}|${normalizeReason(rec.output || rec.summary)}`;
+            if (seenTransferKeys.has(sig)) return;
+            seenTransferKeys.add(sig);
+            const fromIdx = nodeMap.get(rec.agent_id).stageIndices[0];
+            const toIdx = nodeMap.get(targetId).stageIndices[0];
+            const kind = rec.agent_id === targetId ? 'blocked_self' : (toIdx < fromIdx ? 'return' : 'handoff');
+            addEdge(rec.agent_id, targetId, kind, rec.summary || rec.output || '', rec.timestamp || '');
+            realTransfers++;
           }
-        });
-      }
+        }
+      });
 
       // Human request_changes returns -> self-return edge
       (st?.approvals || []).filter(a => a.decision === 'request_changes').forEach(a => {
