@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -321,6 +322,36 @@ func (s *Server) handleOrchestrateResume(w http.ResponseWriter, r *http.Request)
 		plan.Steps[idx].LoopResult = nil
 	}
 
+	// Handle explicit orphan-recovery / handoff-loop-breaker actions from AwaitingUser
+	if plan.Steps[idx].Status == "AwaitingUser" {
+		ans := strings.ToLower(strings.TrimSpace(body.Answer))
+		switch ans {
+		case "avanzar al siguiente paso", "continuar al siguiente paso", "skip", "continuar sin handoff":
+			plan.Steps[idx].Status = "Completed"
+			next := -1
+			for j := idx + 1; j < len(plan.Steps); j++ {
+				if plan.Steps[j].Status != "Completed" {
+					next = j
+					break
+				}
+			}
+			if next < 0 {
+				plan.Status = "Completed"
+				s.syncPlanToReportLocked(plan)
+				s.mu.Unlock()
+				writeJSON(w, http.StatusOK, map[string]any{"status": "completed"})
+				return
+			}
+			idx = next
+			plan.ActiveStepIdx = idx
+			body.Answer = ""
+		case "reanudar este paso", "reintentar este paso":
+			plan.Steps[idx].Status = "Pending"
+			plan.Steps[idx].LoopResult = nil
+			body.Answer = ""
+		}
+	}
+
 	// Handle ExecutionGuard action approval if paused at AwaitingApproval
 	if plan.Steps[idx].Status == "AwaitingApproval" {
 		if strings.EqualFold(body.Decision, "reject") {
@@ -419,6 +450,7 @@ func (s *Server) runOrchestratorLoop(orch *runtime.DynamicOrchestrator, plan *ru
 		s.running = false
 		s.syncPlanToReportLocked(plan)
 		s.mu.Unlock()
+		s.logEventLocked("orchestrator loop finished: status=%s active_step_idx=%d", plan.Status, plan.ActiveStepIdx)
 		s.broadcast("status.refresh", map[string]any{"status": plan.Status})
 	}()
 
@@ -426,24 +458,30 @@ func (s *Server) runOrchestratorLoop(orch *runtime.DynamicOrchestrator, plan *ru
 	answer := initialAnswer
 	for i := startIdx; i < len(plan.Steps); {
 		step := &plan.Steps[i]
+		s.logEventLocked("stage started: [%d] %s (%s)", i, step.StageName, step.AgentID)
 		s.broadcast("stage.started", map[string]any{"stage": step.StageName})
 		s.broadcast("processor.started", map[string]any{"stage": step.StageName, "processor": step.StageName + "Agent", "agent": step.AgentID})
 
 		res, err := orch.ExecuteStep(ctx, plan, i, answer)
 		answer = ""
 
-		s.mu.Lock()
-		s.syncPlanToReportLocked(plan)
-		s.mu.Unlock()
-
 		if err != nil {
 			plan.Status = "Failed"
+			s.mu.Lock()
+			s.syncPlanToReportLocked(plan)
+			s.mu.Unlock()
+			s.logEventLocked("stage failed: [%d] %s (%s) err=%v", i, step.StageName, step.AgentID, err)
 			s.broadcast("stage.failed", map[string]any{"stage": step.StageName, "error": err.Error()})
 			return
 		}
 
+		s.mu.Lock()
+		s.syncPlanToReportLocked(plan)
+		s.mu.Unlock()
+
 		switch res.Status {
 		case runtime.AgentStatusAwaitingUser:
+			s.logEventLocked("stage awaiting user: [%d] %s (%s) question=%s", i, step.StageName, step.AgentID, res.PendingQuestion)
 			s.broadcast("agent.ask_user", map[string]any{
 				"stage":    step.StageName,
 				"agent":    step.AgentID,
@@ -452,9 +490,11 @@ func (s *Server) runOrchestratorLoop(orch *runtime.DynamicOrchestrator, plan *ru
 			})
 			return
 		case runtime.AgentStatusAwaitingApproval:
+			s.logEventLocked("stage awaiting approval: [%d] %s (%s)", i, step.StageName, step.AgentID)
 			s.broadcast("gate.suspended", map[string]any{"stage": step.StageName, "gate": "ExecutionGuardApproval"})
 			return
 		case runtime.AgentStatusHandedOff:
+			s.logEventLocked("stage handed off: [%d] %s (%s) -> %s (active_step_idx=%d) reason=%s", i, step.StageName, step.AgentID, res.HandoffTarget, plan.ActiveStepIdx, res.HandoffReason)
 			s.broadcast("agent.handoff", map[string]any{
 				"from":   step.AgentID,
 				"to":     res.HandoffTarget,
@@ -467,24 +507,37 @@ func (s *Server) runOrchestratorLoop(orch *runtime.DynamicOrchestrator, plan *ru
 			i++
 		case runtime.AgentStatusCompleted:
 			if step.Status == "AwaitingGate" {
+				s.logEventLocked("stage awaiting human gate: [%d] %s (%s)", i, step.StageName, step.AgentID)
 				s.broadcast("gate.suspended", map[string]any{"stage": step.StageName, "gate": "HumanApproval"})
 				return
 			}
+			s.logEventLocked("stage completed: [%d] %s (%s)", i, step.StageName, step.AgentID)
 			s.broadcast("stage.completed", map[string]any{"stage": step.StageName})
 			// If this step was invoked via a forward handoff (e.g. Architecture -> DevOps), return to the caller step!
 			if step.ReturnToStepIdx != nil {
 				retIdx := *step.ReturnToStepIdx
 				step.ReturnToStepIdx = nil
 				if retIdx >= 0 && retIdx < len(plan.Steps) {
+					retReason := "Sub-task completed; returning control to " + plan.Steps[retIdx].StageName
+					plan.HandoffHistory = append(plan.HandoffHistory, runtime.HandoffRecord{
+						FromStepIdx: i,
+						FromAgentID: step.AgentID,
+						ToStepIdx:   retIdx,
+						ToAgentID:   plan.Steps[retIdx].AgentID,
+						Kind:        "return",
+						Reason:      retReason,
+						Timestamp:   time.Now().UTC().Format(time.RFC3339),
+					})
 					plan.Steps[retIdx].Goal += fmt.Sprintf("\n\n[Returned from %s (%s)]: %s", step.AgentID, step.StageName, res.Summary)
 					plan.Steps[retIdx].Status = "Pending"
 					plan.Steps[retIdx].LoopResult = nil
 					step.Status = "Pending" // DevOps will still run its normal final Deployment step later
 					plan.ActiveStepIdx = retIdx
+					s.logEventLocked("auto-return: [%d] %s (%s) -> [%d] %s (%s)", i, step.StageName, step.AgentID, retIdx, plan.Steps[retIdx].StageName, plan.Steps[retIdx].AgentID)
 					s.broadcast("agent.handoff", map[string]any{
 						"from":   step.AgentID,
 						"to":     plan.Steps[retIdx].AgentID,
-						"reason": "Sub-task completed; returning control to " + plan.Steps[retIdx].StageName,
+						"reason": retReason,
 					})
 					i = retIdx
 					continue
@@ -493,12 +546,17 @@ func (s *Server) runOrchestratorLoop(orch *runtime.DynamicOrchestrator, plan *ru
 			i++
 		default:
 			plan.Status = "Failed"
+			s.mu.Lock()
+			s.syncPlanToReportLocked(plan)
+			s.mu.Unlock()
+			s.logEventLocked("stage failed: [%d] %s (%s) status=%s err=%s", i, step.StageName, step.AgentID, res.Status, res.Error)
 			s.broadcast("stage.failed", map[string]any{"stage": step.StageName, "error": res.Error})
 			return
 		}
 	}
 
 	plan.Status = "Completed"
+	s.logEventLocked("workflow completed: %s", plan.ProjectName)
 	s.broadcast("workflow.completed", map[string]any{"project": plan.ProjectName})
 }
 
@@ -575,6 +633,25 @@ func stripUTF8BOM(b []byte) []byte {
 	return b
 }
 
+func (s *Server) logEventLocked(format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	line := fmt.Sprintf("%s %s\n", time.Now().UTC().Format(time.RFC3339), msg)
+	log.Printf("[fenix] %s", msg)
+	if s.artifactsDir == "" {
+		return
+	}
+	logDir := filepath.Dir(s.artifactsDir)
+	if err := os.MkdirAll(logDir, 0o755); err != nil {
+		return
+	}
+	f, err := os.OpenFile(filepath.Join(logDir, "fenix.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	_, _ = f.WriteString(line)
+	_ = f.Close()
+}
+
 func (s *Server) loadExistingPlan() {
 	if raw, err := os.ReadFile(filepath.Join(s.artifactsDir, "tool-log.json")); err == nil {
 		var logs []tools.ToolExecutionRecord
@@ -590,11 +667,45 @@ func (s *Server) loadExistingPlan() {
 	}
 	var plan runtime.OrchestratorPlan
 	if json.Unmarshal(stripUTF8BOM(raw), &plan) == nil && len(plan.Steps) > 0 {
+		recovered := false
+		if plan.Status == "Running" {
+			recovered = true
+		}
+		for i := range plan.Steps {
+			if plan.Steps[i].Status == "Running" {
+				plan.Steps[i].Status = "Pending"
+				recovered = true
+			}
+		}
+		if recovered {
+			idx := plan.ActiveStepIdx
+			if idx < 0 || idx >= len(plan.Steps) {
+				idx = 0
+				plan.ActiveStepIdx = 0
+			}
+			st := &plan.Steps[idx]
+			msg := fmt.Sprintf("El proceso anterior de Fénix se detuvo mientras el plan estaba en ejecución (paso %d: %s / %s). ¿Deseas reanudar este paso o avanzar al siguiente?", idx, st.StageName, st.AgentID)
+			st.Status = "AwaitingUser"
+			if st.LoopResult == nil {
+				st.LoopResult = &runtime.AgentLoopResult{
+					AgentID:   st.AgentID,
+					AgentName: st.AgentName,
+				}
+			}
+			st.LoopResult.Status = runtime.AgentStatusAwaitingUser
+			st.LoopResult.PendingQuestion = msg
+			st.LoopResult.PendingOptions = []string{"Reanudar este paso", "Avanzar al siguiente paso"}
+			st.LoopResult.Summary = msg
+			plan.Status = "AwaitingUser"
+		}
 		s.mu.Lock()
 		s.activePlan = &plan
 		s.lastPreflight = plan.Preflight
 		s.syncPlanToReportLocked(&plan)
 		s.mu.Unlock()
+		if recovered {
+			s.logEventLocked("recovered orphaned Running plan %q -> AwaitingUser at step [%d] %s", plan.ProjectName, plan.ActiveStepIdx, plan.Steps[plan.ActiveStepIdx].StageName)
+		}
 	}
 }
 
