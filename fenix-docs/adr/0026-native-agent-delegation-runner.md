@@ -1,7 +1,7 @@
 # ADR 0026: Native Agent Delegation Runner (Director + Stage-Level Execution)
 
 ## Status
-Proposed (Recommended Target Architecture)
+Accepted (Phases 0–2 implemented and active as default `native-stage`; Phases 3–4 planned)
 
 ## Context
 Fénix AI SDLC currently executes specialist agents through a custom Go ReAct loop ([`agent_loop.go`](../../core/pkg/runtime/agent_loop.go)) backed by stateless CLI invocations ([`cli_bridge_adapter.go`](../../core/internal/kernel/cli_bridge_adapter.go)). In this design, every single tool action (`read_file`, `list_dir`, `patch_file`, `write_file`, `run_command`) spawns a brand-new CLI subprocess (`codex exec -`, `claude -p`, `agy --print`) and expects exactly one JSON object (`{"thought","action","params"}`).
