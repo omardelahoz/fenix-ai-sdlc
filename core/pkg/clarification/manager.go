@@ -55,7 +55,7 @@ type AssessInput struct {
 }
 
 // AssessRequest analyzes whether a user request is too vague or missing critical technical
-// decisions (stack, UI platform, authentication, business scope) and builds up to 5 grouped questions.
+// decisions (stack, UI platform, authentication, business scope) and builds all needed grouped questions.
 // Returns (session, true) when clarification is needed, or (nil, false) when ready to execute.
 func AssessRequest(in AssessInput) (*Session, bool) {
 	combined := strings.ToLower(strings.TrimSpace(in.Title + " " + in.Description))
@@ -162,10 +162,6 @@ func AssessRequest(in AssessInput) (*Session, bool) {
 
 	if len(questions) == 0 {
 		return nil, false
-	}
-	const maxQuestions = 10
-	if len(questions) > maxQuestions {
-		questions = questions[:maxQuestions]
 	}
 
 	return &Session{

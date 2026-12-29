@@ -14,6 +14,7 @@ import (
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/brownfield"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/contracts"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/envcheck"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/readiness"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/security"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/tools"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/validators"
@@ -63,18 +64,22 @@ const (
 
 // OrchestratorPlan is the adaptive, non-template execution plan synthesized for a project & request.
 type OrchestratorPlan struct {
-	ProjectName     string                    `json:"project_name"`
-	ProjectRoot     string                    `json:"project_root"`
-	IsBrownfield    bool                      `json:"is_brownfield"`
-	WorkingBranch   string                    `json:"working_branch,omitempty"`
-	DetectedStacks  []string                  `json:"detected_stacks,omitempty"`
-	RequestedStacks []string                  `json:"requested_stacks,omitempty"`
-	Preflight       *envcheck.PreflightReport `json:"preflight"`
-	Steps           []OrchestratorPlanStep    `json:"steps"`
-	ActiveStepIdx   int                       `json:"active_step_idx"`
-	ExecutionMode   string                    `json:"execution_mode,omitempty"` // native-stage or react-json
-	HandoffHistory  []HandoffRecord           `json:"handoff_history,omitempty"`
-	Status          string                    `json:"status"`
+	ProjectName             string                     `json:"project_name"`
+	ProjectRoot             string                     `json:"project_root"`
+	IsBrownfield            bool                       `json:"is_brownfield"`
+	WorkingBranch           string                     `json:"working_branch,omitempty"`
+	DetectedStacks          []string                   `json:"detected_stacks,omitempty"`
+	RequestedStacks         []string                   `json:"requested_stacks,omitempty"`
+	Preflight               *envcheck.PreflightReport  `json:"preflight"`
+	RigorProfile            *readiness.RigorProfile    `json:"rigor_profile,omitempty"`
+	Readiness               *readiness.ReadinessReport `json:"readiness,omitempty"`
+	DefinitionRound         int                        `json:"definition_round,omitempty"`
+	DefinitionHumanOverride bool                       `json:"definition_human_override,omitempty"`
+	Steps                   []OrchestratorPlanStep     `json:"steps"`
+	ActiveStepIdx           int                        `json:"active_step_idx"`
+	ExecutionMode           string                     `json:"execution_mode,omitempty"` // native-stage or react-json
+	HandoffHistory          []HandoffRecord            `json:"handoff_history,omitempty"`
+	Status                  string                     `json:"status"`
 }
 
 // DynamicOrchestrator replaces static workflow templates with an adaptive, self-verifying SDLC planner (ADR-0023).
@@ -121,6 +126,13 @@ func (o *DynamicOrchestrator) SynthesizePlan(ctx context.Context, req Orchestrat
 	allAgents, _ := agents.LoadLayeredAgents(o.SystemAgentsDir, projAgentsDir)
 	enabledAgents := filterEnabledAgents(allAgents)
 
+	rigor := readiness.ClassifyRigor(readiness.RigorInput{
+		IsBrownfield: isBF,
+		RequestType:  req.RequestType,
+		Title:        req.Title,
+		Description:  req.Description,
+	})
+
 	plan := &OrchestratorPlan{
 		ProjectName:     req.ProjectName,
 		ProjectRoot:     absRoot,
@@ -128,6 +140,8 @@ func (o *DynamicOrchestrator) SynthesizePlan(ctx context.Context, req Orchestrat
 		DetectedStacks:  detectedStacks,
 		RequestedStacks: req.RequestedStacks,
 		Preflight:       preflight,
+		RigorProfile:    &rigor,
+		DefinitionRound: 1,
 		Status:          "Planned",
 	}
 
@@ -177,7 +191,10 @@ func (o *DynamicOrchestrator) SynthesizePlan(ctx context.Context, req Orchestrat
 		addStep("Deployment", "devops-engineer", "Verify build packaging and prepare PR summary.", false)
 	} else {
 		// Full adaptive SDLC cycle (Greenfield or major Brownfield feature)
-		addStep("Requirements", "product-analyst", fmt.Sprintf("Analyze product vision, target users, Epics, User Stories, and testable acceptance criteria for %s (%s). Ask the user via ask_user if tech stack, scope, or Azure DevOps Board sync needs confirmation, and call board_sync if confirmed.", req.ProjectName, req.Title), false)
+		addStep("Requirements", "product-analyst", fmt.Sprintf("BMAD iterative discovery & definition for %s (%s) — Rigor Track: %s (threshold %d%%, open rounds). Analyze existing context and user answers, write/update docs/product-requirements.md and docs/backlog-epics-stories.md covering DEF-01..DEF-07 (problem/objective/actors, explicit IN/OUT scope, business rules & edge cases, verifiable Given/When/Then acceptance criteria, NFRs & integrations, confirmed stack/platform without TBD placeholders). Never self-approve. If ANY material ambiguity or missing decision remains, ask ALL concrete questions needed (no artificial question cap; group logically with options and trade-offs) via ask_user until the definition is clear or the human explicitly approves to proceed (and confirm Azure DevOps Board sync if applicable).", req.ProjectName, req.Title, rigor.Track, rigor.Threshold), false)
+		if rigor.RequireIndependentReview {
+			addStep("DefinitionAudit", "solution-architect", fmt.Sprintf("Independent Definition Readiness Audit (Policy #18 / DEF-08 separation of duties) for %s. Review docs/product-requirements.md, docs/backlog-epics-stories.md, and _fenix/decisions.json against DEF-01..DEF-07. Do NOT rewrite product docs; evaluate completeness, contradictions, edge cases, NFRs, and testability. Start your final summary explicitly with 'VERDICT: PASS' (only if ready for Architecture) or 'VERDICT: FAIL' followed by concrete gaps.", req.ProjectName), true)
+		}
 		addStep("Architecture", "solution-architect", "Design the system architecture, APIs, and data boundaries strictly honoring the user's chosen stack and host Environment Preflight.", true)
 
 		if needsDatabase(lowDesc, !isBF) {
@@ -627,6 +644,22 @@ func needsFrontendOrUI(lowDesc string, detectedStacks []string) bool {
 		}
 	}
 	return strings.Contains(lowDesc, "web") || strings.Contains(lowDesc, "frontend") || strings.Contains(lowDesc, "pantalla") || strings.Contains(lowDesc, "ui") || strings.Contains(lowDesc, "app")
+}
+
+// ParseDefinitionAuditVerdict extracts an independent PASS/FAIL verdict from solution-architect's output.
+// Fail-closed: returns false unless an explicit PASS verdict is present without contradictory FAIL signals.
+func ParseDefinitionAuditVerdict(summary string) bool {
+	up := strings.ToUpper(strings.TrimSpace(summary))
+	if up == "" {
+		return false
+	}
+	if strings.Contains(up, "VERDICT: FAIL") || strings.Contains(up, "VEREDICTO: FAIL") ||
+		strings.Contains(up, "REQUEST CHANGES") || strings.Contains(up, "NO APROBADO") ||
+		strings.Contains(up, "NOT APPROVED") {
+		return false
+	}
+	return strings.Contains(up, "VERDICT: PASS") || strings.Contains(up, "VEREDICTO: PASS") ||
+		strings.Contains(up, "VERDICT: APPROVED") || strings.Contains(up, "DEFINICIÓN APROBADA")
 }
 
 func needsMobile(lowDesc string) bool {

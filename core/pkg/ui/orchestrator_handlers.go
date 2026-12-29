@@ -14,6 +14,7 @@ import (
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/boards"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/boards/azuredevops"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/envcheck"
+	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/readiness"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/runtime"
 	"github.com/omardelahoz/fenix-ai-sdlc/core/pkg/tools"
 )
@@ -330,8 +331,26 @@ func (s *Server) handleOrchestrateResume(w http.ResponseWriter, r *http.Request)
 		plan.Steps[idx].LoopResult = nil
 	}
 
+	// Handle explicit human override for BMAD Definition Readiness (ADR-0025)
+	ansLow := strings.ToLower(strings.TrimSpace(body.Answer))
+	isReadinessOverride := strings.EqualFold(body.Decision, "override_readiness") ||
+		(plan.Steps[idx].Status == "AwaitingUser" && (ansLow == "aprobar y continuar" || strings.HasPrefix(ansLow, "ya es suficiente")))
+	if isReadinessOverride {
+		next := applyReadinessOverride(plan, idx, strings.TrimSpace(body.Comment))
+		if next < 0 {
+			plan.Status = "Completed"
+			s.syncPlanToReportLocked(plan)
+			s.mu.Unlock()
+			writeJSON(w, http.StatusOK, map[string]any{"status": "completed", "override": true})
+			return
+		}
+		idx = next
+		plan.ActiveStepIdx = idx
+		body.Answer = ""
+	}
+
 	// Record user answer / decision into _fenix/decisions.json for cross-model continuity
-	if plan.Steps[idx].Status == "AwaitingUser" && strings.TrimSpace(body.Answer) != "" {
+	if !isReadinessOverride && plan.Steps[idx].Status == "AwaitingUser" && strings.TrimSpace(body.Answer) != "" {
 		q := ""
 		if plan.Steps[idx].LoopResult != nil {
 			q = plan.Steps[idx].LoopResult.PendingQuestion
@@ -368,7 +387,7 @@ func (s *Server) handleOrchestrateResume(w http.ResponseWriter, r *http.Request)
 			idx = next
 			plan.ActiveStepIdx = idx
 			body.Answer = ""
-		case "reanudar este paso", "reintentar este paso":
+		case "reanudar este paso", "reintentar este paso", "refinar con product-analyst (siguiente ronda)":
 			plan.Steps[idx].Status = "Pending"
 			plan.Steps[idx].LoopResult = nil
 			body.Answer = ""
@@ -436,6 +455,28 @@ func (s *Server) handleOrchestrateResume(w http.ResponseWriter, r *http.Request)
 			writeJSON(w, http.StatusOK, map[string]any{"status": "rejected"})
 			return
 		case "request_changes":
+			if strings.EqualFold(gateStage, "DefinitionAudit") {
+				if reqIdx := findStepIdxByStage(plan.Steps, "Requirements"); reqIdx >= 0 {
+					plan.DefinitionRound++
+					plan.Steps[reqIdx].Goal += fmt.Sprintf("\n\n[Ronda %d — Cambios solicitados en DefinitionAudit]: %s", plan.DefinitionRound, strings.TrimSpace(body.Comment))
+					plan.Steps[reqIdx].Status = "Pending"
+					plan.Steps[reqIdx].LoopResult = nil
+					plan.Steps[idx].Status = "Pending"
+					plan.Steps[idx].LoopResult = nil
+					plan.HandoffHistory = append(plan.HandoffHistory, runtime.HandoffRecord{
+						FromStepIdx: idx,
+						FromAgentID: plan.Steps[idx].AgentID,
+						ToStepIdx:   reqIdx,
+						ToAgentID:   plan.Steps[reqIdx].AgentID,
+						Kind:        "return",
+						Reason:      "Usuario solicitó otra ronda de refinamiento: " + strings.TrimSpace(body.Comment),
+						Timestamp:   time.Now().UTC().Format(time.RFC3339),
+					})
+					idx = reqIdx
+					plan.ActiveStepIdx = reqIdx
+					break
+				}
+			}
 			plan.Steps[idx].Goal += "\n\n[User requested changes]: " + body.Comment
 			plan.Steps[idx].Status = "Pending"
 			plan.Steps[idx].LoopResult = nil
@@ -628,6 +669,124 @@ func (s *Server) runOrchestratorLoop(orch *runtime.DynamicOrchestrator, plan *ru
 			}
 			i++
 		case runtime.AgentStatusCompleted:
+			// ADR-0025: Deterministic BMAD Definition Readiness evaluation after Requirements.
+			if strings.EqualFold(step.StageName, "Requirements") && plan.RigorProfile != nil && !plan.DefinitionHumanOverride {
+				round := plan.DefinitionRound
+				if round <= 0 {
+					round = 1
+					plan.DefinitionRound = 1
+				}
+				rep := readiness.EvaluateDefinitionDocs(plan.ProjectRoot, *plan.RigorProfile, round, "", false, false)
+				plan.Readiness = rep
+				if !readiness.ReadyForIndependentReview(rep, *plan.RigorProfile) {
+					gaps := rep.GapSummaryExcludingDEF08()
+					if len(gaps) == 0 {
+						gaps = rep.GapSummary
+					}
+					plan.DefinitionRound = round + 1
+					msg := fmt.Sprintf(
+						"Definition Readiness aún no alcanza el umbral del track %s (ronda %d: %d%% / %d%% requerido, %d vacíos CRITICAL). Brechas detectadas:\n- %s\n\n¿Deseas refinar en la ronda %d con product-analyst o aprobar e iniciar con lo definido?",
+						plan.RigorProfile.Track, round, rep.Score, rep.Threshold, rep.CriticalGaps,
+						strings.Join(gaps, "\n- "), plan.DefinitionRound,
+					)
+					step.Goal += fmt.Sprintf("\n\n[Ronda %d — Brechas DEF-01..DEF-07 pendientes]:\n- %s", plan.DefinitionRound, strings.Join(gaps, "\n- "))
+					step.Status = "AwaitingUser"
+					plan.Status = "AwaitingUser"
+					if step.LoopResult == nil {
+						step.LoopResult = &runtime.AgentLoopResult{AgentID: step.AgentID, AgentName: step.AgentName}
+					}
+					step.LoopResult.Status = runtime.AgentStatusAwaitingUser
+					step.LoopResult.PendingQuestion = msg
+					step.LoopResult.PendingOptions = []string{"Refinar con product-analyst (siguiente ronda)", "Aprobar y continuar"}
+					step.LoopResult.Summary = msg
+					s.mu.Lock()
+					s.syncPlanToReportLocked(plan)
+					s.mu.Unlock()
+					s.logEventLocked("definition readiness paused: [%d] %s round=%d score=%d%%/%d%% gaps=%d", i, step.StageName, round, rep.Score, rep.Threshold, len(gaps))
+					s.broadcast("agent.ask_user", map[string]any{
+						"stage":    step.StageName,
+						"agent":    step.AgentID,
+						"question": msg,
+						"options":  step.LoopResult.PendingOptions,
+					})
+					return
+				}
+				s.mu.Lock()
+				s.syncPlanToReportLocked(plan)
+				s.mu.Unlock()
+			}
+
+			// ADR-0025 (DEF-08): Independent DefinitionAudit verdict by solution-architect.
+			if strings.EqualFold(step.StageName, "DefinitionAudit") && plan.RigorProfile != nil && !plan.DefinitionHumanOverride {
+				round := plan.DefinitionRound
+				if round <= 0 {
+					round = 1
+					plan.DefinitionRound = 1
+				}
+				auditPassed := runtime.ParseDefinitionAuditVerdict(res.Summary)
+				rep := readiness.EvaluateDefinitionDocs(plan.ProjectRoot, *plan.RigorProfile, round, step.AgentID, auditPassed, false)
+				plan.Readiness = rep
+				if !auditPassed || !rep.Passed {
+					reqIdx := findStepIdxByStage(plan.Steps, "Requirements")
+					reason := strings.TrimSpace(res.Summary)
+					if reason == "" {
+						reason = "Revisión independiente de definición no aprobada (DEF-08)"
+					}
+					if reqIdx >= 0 {
+						plan.DefinitionRound = round + 1
+						plan.HandoffHistory = append(plan.HandoffHistory, runtime.HandoffRecord{
+							FromStepIdx: i,
+							FromAgentID: step.AgentID,
+							ToStepIdx:   reqIdx,
+							ToAgentID:   plan.Steps[reqIdx].AgentID,
+							Kind:        "return",
+							Reason:      reason,
+							Timestamp:   time.Now().UTC().Format(time.RFC3339),
+						})
+						reqStep := &plan.Steps[reqIdx]
+						msg := fmt.Sprintf(
+							"Auditoría independiente (DEF-08 por %s) devolvió la definición en la ronda %d (%d%% / %d%%).\nObservaciones: %s\n\n¿Deseas refinar con product-analyst en la ronda %d o aprobar e iniciar con lo definido?",
+							step.AgentID, round, rep.Score, rep.Threshold, reason, plan.DefinitionRound,
+						)
+						if len(rep.GapSummary) > 0 {
+							msg += "\n\nBrechas:\n- " + strings.Join(rep.GapSummary, "\n- ")
+						}
+						reqStep.Goal += fmt.Sprintf("\n\n[Ronda %d — Hallazgos de auditoría independiente (%s)]: %s", plan.DefinitionRound, step.AgentID, reason)
+						reqStep.Status = "AwaitingUser"
+						if reqStep.LoopResult == nil {
+							reqStep.LoopResult = &runtime.AgentLoopResult{AgentID: reqStep.AgentID, AgentName: reqStep.AgentName}
+						}
+						reqStep.LoopResult.Status = runtime.AgentStatusAwaitingUser
+						reqStep.LoopResult.PendingQuestion = msg
+						reqStep.LoopResult.PendingOptions = []string{"Refinar con product-analyst (siguiente ronda)", "Aprobar y continuar"}
+						reqStep.LoopResult.Summary = msg
+						step.Status = "Pending"
+						step.LoopResult = nil
+						plan.ActiveStepIdx = reqIdx
+						plan.Status = "AwaitingUser"
+						s.mu.Lock()
+						s.syncPlanToReportLocked(plan)
+						s.mu.Unlock()
+						s.logEventLocked("definition audit returned to Requirements: round=%d score=%d%%/%d%%", round, rep.Score, rep.Threshold)
+						s.broadcast("agent.handoff", map[string]any{
+							"from":   step.AgentID,
+							"to":     reqStep.AgentID,
+							"reason": reason,
+						})
+						s.broadcast("agent.ask_user", map[string]any{
+							"stage":    reqStep.StageName,
+							"agent":    reqStep.AgentID,
+							"question": msg,
+							"options":  reqStep.LoopResult.PendingOptions,
+						})
+						return
+					}
+				}
+				s.mu.Lock()
+				s.syncPlanToReportLocked(plan)
+				s.mu.Unlock()
+			}
+
 			if step.Status == "AwaitingGate" {
 				s.logEventLocked("stage awaiting human gate: [%d] %s (%s)", i, step.StageName, step.AgentID)
 				s.broadcast("gate.suspended", map[string]any{"stage": step.StageName, "gate": "HumanApproval"})
@@ -935,6 +1094,56 @@ func (s *Server) handleAzureDevOpsTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "connected", "message": "Conexión verificada con Azure DevOps"})
+}
+
+func findStepIdxByStage(steps []runtime.OrchestratorPlanStep, stageName string) int {
+	for i := range steps {
+		if strings.EqualFold(steps[i].StageName, stageName) {
+			return i
+		}
+	}
+	return -1
+}
+
+// applyReadinessOverride marks Requirements/DefinitionAudit as accepted via explicit human override,
+// logs the accepted risk into _fenix/decisions.json, and returns the next step index to execute.
+func applyReadinessOverride(plan *runtime.OrchestratorPlan, currentIdx int, comment string) int {
+	stageName := plan.Steps[currentIdx].StageName
+	plan.DefinitionHumanOverride = true
+	if plan.RigorProfile != nil {
+		round := plan.DefinitionRound
+		if round <= 0 {
+			round = 1
+		}
+		plan.Readiness = readiness.EvaluateDefinitionDocs(plan.ProjectRoot, *plan.RigorProfile, round, "", false, true)
+	}
+	note := strings.TrimSpace(comment)
+	if note == "" {
+		if plan.Readiness != nil && len(plan.Readiness.GapSummary) > 0 {
+			note = "Riesgos abiertos aceptados: " + strings.Join(plan.Readiness.GapSummary, "; ")
+		} else {
+			note = "Usuario aprobó avanzar con la definición actual."
+		}
+	}
+	_, _ = runtime.AppendDecision(plan.ProjectRoot, runtime.DecisionRecord{
+		StageName: stageName,
+		Type:      "override",
+		Decision:  "READINESS_OVERRIDE",
+		Comment:   note,
+	})
+	plan.Steps[currentIdx].Status = "Completed"
+	if auditIdx := findStepIdxByStage(plan.Steps, "DefinitionAudit"); auditIdx >= 0 {
+		plan.Steps[auditIdx].Status = "Completed"
+	}
+	if reqIdx := findStepIdxByStage(plan.Steps, "Requirements"); reqIdx >= 0 {
+		plan.Steps[reqIdx].Status = "Completed"
+	}
+	for j := 0; j < len(plan.Steps); j++ {
+		if plan.Steps[j].Status != "Completed" {
+			return j
+		}
+	}
+	return -1
 }
 
 func extractQuotedCommandBinary(summary string) string {

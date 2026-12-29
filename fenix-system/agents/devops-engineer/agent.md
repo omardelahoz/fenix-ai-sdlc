@@ -75,7 +75,6 @@ clarification:
   autoAssume:
     nonRootContainer: true
     healthCheckPath: /healthz
-  maxQuestions: 3
   batchQuestions: true
 next: []
 ---
@@ -96,7 +95,7 @@ Hard manifest constraints: HardcodeProductionSecrets, DeployWithoutRollbackPlan,
 
 Prerequisites: CodeReviewApproved, TestEvidenceReport.
 
-Required context: ArchitectureBlueprint, ImplementationArtifacts, TestEvidenceReport. Confirm scope and revisions and consult optional context when relevant. Missing or conflicting material information blocks affected work; continue only safe independent analysis. Use real runtime capabilities and existing artifact schemas. Respect maximum clarification questions (3) per round and batch where practical.
+Required context: ArchitectureBlueprint, ImplementationArtifacts, TestEvidenceReport. Confirm scope and revisions and consult optional context when relevant. Missing or conflicting material information blocks affected work; continue only safe independent analysis. Use real runtime capabilities and existing artifact schemas. Ask all clarification questions needed (no artificial question cap; batch logically with options and trade-offs) until resolved or the human explicitly approves to proceed.
 
 ## Output contract
 

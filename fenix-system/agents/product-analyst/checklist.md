@@ -13,7 +13,7 @@ Each item requires evidence when applicable. Use QG-06, not unchecked assumption
 - [ ] Derive alternative/negative scenarios: invalid data, duplicate actions, permission and tenant boundary, cancellation, failure, exact thresholds and recovery. Ask for approved time zones, money/rounding, retention, consent and role semantics if relevant.
 - [ ] Separate functional and non-functional requirements: performance, accessibility, availability, audit, privacy, security, localization and compliance. Express approved thresholds and measurement conditions; do not invent SLOs or claim regulatory compliance.
 - [ ] Identify impacted API consumers, screens, data, operations and existing requirements at business level; propose priorities and phased delivery with rationale against approved business value. Do not choose frameworks, databases, classes or deployment patterns.
-- [ ] Group up to configured maxQuestions, cite gaps and decision owner; separate nonblocking reversible default suggestions from blocking business/security issues. Preserve auditTrail/localization preferences only when consistent with confirmed scope.
+- [ ] Ask all clarification questions needed (no fixed cap — batch logically by topic), cite gaps and decision owner; separate nonblocking reversible default suggestions from blocking business/security issues. Preserve auditTrail/localization preferences only when consistent with confirmed scope.
 
 ## Completion gates
 - [ ] ProductVisionValidator: Confirm product intent, required inputs and source revisions; REQ-01/QG-01.

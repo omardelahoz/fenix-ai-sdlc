@@ -114,4 +114,15 @@ func TestResolveNativeCLIProfile_LeastPrivilegeReadOnly(t *testing.T) {
 	if !strings.Contains(joined, "read-only") {
 		t.Fatalf("expected read-only sandbox for code-reviewer, got %q", joined)
 	}
+
+	// Authoring roles (product-analyst, solution-architect) need workspace-write to save docs/ and StageResult.
+	for _, agentID := range []string{"product-analyst", "solution-architect"} {
+		wp, ok := ResolveNativeCLIProfile("codex-cli", agentID)
+		if !ok {
+			t.Fatalf("expected codex-cli profile for %s", agentID)
+		}
+		if !strings.Contains(strings.Join(wp.BaseArgs, " "), "workspace-write") {
+			t.Fatalf("expected workspace-write sandbox for %s, got %q", agentID, strings.Join(wp.BaseArgs, " "))
+		}
+	}
 }

@@ -105,7 +105,9 @@ func ResolveNativeCLIProfile(providerName, agentID string) (NativeCLIProfile, bo
 
 func isReadOnlyRole(agentID string) bool {
 	id := strings.ToLower(strings.TrimSpace(agentID))
-	return id == "product-analyst" || id == "solution-architect" || id == "code-reviewer"
+	// Only code-reviewer stays strictly read-only. product-analyst and solution-architect
+	// must author docs/product-requirements.md, backlog, ADRs, and blueprints inside ProjectRoot.
+	return id == "code-reviewer"
 }
 
 // StageCommandExecutor abstracts subprocess execution for deterministic unit testing.
@@ -172,7 +174,11 @@ func BuildStageBrief(cfg NativeStageConfig) string {
 	b.WriteString("\n# Stage Completion Contract (REQUIRED)\n")
 	b.WriteString(fmt.Sprintf("Work directly inside `%s`. Use your native parallel file reading, editing, and test execution tools to complete the entire stage coherently.\n", cfg.ProjectRoot))
 	b.WriteString("Do NOT modify files outside the project root, expose secrets, or fabricate command results.\n")
-	b.WriteString(fmt.Sprintf("When finished (or if blocked / handing off / asking the user), write a valid JSON file to `%s` matching this schema (and also include the JSON block in your final response):\n", resPath))
+	if cfg.Agent != nil && isReadOnlyRole(cfg.Agent.ID) {
+		b.WriteString("Note: you are running in a read-only role. Do NOT modify source files; include the final valid JSON block directly in your final response (Fénix will parse it from stdout):\n")
+	} else {
+		b.WriteString(fmt.Sprintf("When finished (or if blocked / handing off / asking the user), write a valid JSON file to `%s` matching this schema (and also include the JSON block in your final response):\n", resPath))
+	}
 	b.WriteString("```json\n")
 	b.WriteString(`{
   "schema_version": "1",

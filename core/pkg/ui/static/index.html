@@ -346,6 +346,8 @@
 
           <div id="envPreflightCard" class="card" style="display:none;border-color:var(--border)"></div>
 
+          <div id="definitionReadinessCard" class="card" style="display:none;border-color:var(--border)"></div>
+
           <div id="orchAskCard" class="card" style="display:none;border-color:var(--accent);background:rgba(249,115,22,0.08)"></div>
 
           <div id="clarificationCard" class="card" style="display:none;border-color:var(--blue);background:rgba(56,189,248,0.06)">
@@ -646,6 +648,7 @@
 
     const STAGE_MAP = {
       Analysis: 'Análisis', Discovery: 'Descubrimiento', Requirements: 'Requisitos',
+      DefinitionAudit: 'Auditoría de Definición',
       Design: 'Diseño', Architecture: 'Arquitectura', Implementation: 'Implementación',
       Development: 'Desarrollo', Testing: 'Pruebas', Review: 'Revisión', Deployment: 'Despliegue'
     };
@@ -1145,8 +1148,41 @@
         }
       }
 
+      const readinessCard = document.getElementById('definitionReadinessCard');
       const askCard = document.getElementById('orchAskCard');
       const plan = st?.orchestrator_plan;
+      if (readinessCard) {
+        const rigor = plan?.rigor_profile;
+        const rd = plan?.readiness;
+        if (!rigor && !rd) {
+          readinessCard.style.display = 'none';
+        } else {
+          const track = rd?.track || rigor?.track || 'Standard';
+          const threshold = rd?.threshold || rigor?.threshold || 80;
+          const round = rd?.round || plan?.definition_round || 1;
+          const score = rd ? rd.score : null;
+          const passed = !!rd?.passed;
+          const isOverride = !!rd?.human_override || !!plan?.definition_human_override;
+          const badgeClass = isOverride ? 'yellow' : (passed ? 'green' : (score !== null ? 'red' : 'blue'));
+          const badgeText = isOverride ? `Override humano (${score ?? 0}%)` : (score !== null ? `${score}% / ${threshold}%` : `Umbral ${threshold}%`);
+          const controls = rd?.controls || [];
+          readinessCard.style.display = 'block';
+          readinessCard.style.borderColor = isOverride ? 'var(--accent)' : (passed ? 'var(--green)' : (score !== null ? 'var(--red)' : 'var(--blue)'));
+          readinessCard.innerHTML = `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+              <strong style="color:#fff">🎯 Definition Readiness (BMAD · Track ${esc(track)} · Ronda ${esc(round)})</strong>
+              <span class="badge ${badgeClass}">${esc(badgeText)}</span>
+            </div>
+            <div style="font-size:0.79rem;color:var(--muted);margin-bottom:${controls.length ? '8px' : '0'}">${esc(rigor?.rationale || '')}${rd?.independent_reviewer ? ` · Auditor: <code>${esc(rd.independent_reviewer)}</code>` : ''}</div>
+            ${controls.length ? `<details style="font-size:0.8rem">
+              <summary style="cursor:pointer;color:var(--text);font-weight:600">Ver controles DEF-01..DEF-08 (${controls.filter(c => c.status === 'PASS').length}/${controls.length} OK)</summary>
+              <div style="display:flex;flex-direction:column;gap:4px;margin-top:8px">
+                ${controls.map(c => `<div style="display:flex;gap:8px;align-items:flex-start"><span class="badge ${c.status === 'PASS' ? 'green' : 'red'}" style="min-width:48px;justify-content:center">${esc(c.status)}</span><div><strong>${esc(c.control_id)}</strong> (${esc(c.weight)} pts) — ${esc(c.name)}<div style="color:var(--muted);font-size:0.76rem">${esc(c.evidence)}</div></div></div>`).join('')}
+              </div>
+            </details>` : ''}
+          `;
+        }
+      }
       if (!askCard) return;
       const activeStep = plan && plan.steps && plan.steps[plan.active_step_idx];
       const failedStep = plan && plan.steps && plan.steps.find(s => s.status === 'Failed');
@@ -1161,11 +1197,12 @@
               <strong style="color:var(--accent)">💬 Pregunta en caliente de ${esc(activeStep.agent_name || activeStep.agent_id)} (${esc(activeStep.stage_name)})</strong>
               <span class="badge yellow">Esperando respuesta</span>
             </div>
-            <p style="margin:0 0 10px;font-size:0.88rem;color:#fff">${esc(lr.pending_question)}</p>
+            <p style="margin:0 0 10px;font-size:0.88rem;color:#fff;white-space:pre-line">${esc(lr.pending_question)}</p>
             ${(lr.pending_options || []).length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${lr.pending_options.map(o => `<button type="button" class="secondary" style="padding:5px 10px;font-size:0.78rem" onclick="document.getElementById('orchAnswerInput').value='${esc(o)}'">${esc(o)}</button>`).join('')}</div>` : ''}
             <div style="display:flex;flex-direction:column;gap:8px">
               <textarea id="orchAnswerInput" rows="5" style="width:100%;min-height:110px;resize:vertical;font-family:inherit;line-height:1.5" placeholder="Escribe tu respuesta detallada (soporta varias líneas y Markdown) o selecciona una opción arriba..."></textarea>
-              <div style="display:flex;justify-content:flex-end">
+              <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap">
+                ${activeStep.stage_name === 'Requirements' ? `<button type="button" class="approve" onclick="resumeOrchestrator('override_readiness')">Aprobar y continuar</button>` : ''}
                 <button onclick="resumeOrchestrator('answer')">Responder y continuar</button>
               </div>
             </div>
@@ -1250,7 +1287,7 @@
     async function resumeOrchestrator(mode) {
       const payload = mode === 'answer'
         ? { answer: (document.getElementById('orchAnswerInput')?.value || '').trim() }
-        : { decision: mode, comment: (document.getElementById('orchGateComment')?.value || '').trim() };
+        : { decision: mode, comment: (document.getElementById('orchGateComment')?.value || document.getElementById('orchAnswerInput')?.value || '').trim() };
       await fetch('/api/orchestrate/resume', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
@@ -1659,6 +1696,7 @@
       Discovery: 'Analizando visión y usuarios',
       Analysis: 'Analizando alcance y riesgos',
       Requirements: 'Definiendo historias y criterios',
+      DefinitionAudit: 'Auditando madurez de definición (DEF-08)',
       Design: 'Diseñando arquitectura y UI',
       Architecture: 'Diseñando arquitectura y APIs',
       Implementation: 'Escribiendo código fuente',
