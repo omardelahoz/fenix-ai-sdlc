@@ -375,7 +375,7 @@ func (s *Server) handleOrchestrateResume(w http.ResponseWriter, r *http.Request)
 		plan.Steps[idx].LoopResult = nil
 	}
 
-	// Handle explicit human override for BMAD Definition Readiness (ADR-0025)
+	// Handle explicit human override for Definition Readiness (ADR-0025)
 	ansLow := strings.ToLower(strings.TrimSpace(body.Answer))
 	isReadinessOverride := strings.EqualFold(body.Decision, "override_readiness") ||
 		(plan.Steps[idx].Status == "AwaitingUser" && (ansLow == "aprobar y continuar" || strings.HasPrefix(ansLow, "ya es suficiente")))
@@ -713,7 +713,7 @@ func (s *Server) runOrchestratorLoop(orch *runtime.DynamicOrchestrator, plan *ru
 			}
 			i++
 		case runtime.AgentStatusCompleted:
-			// ADR-0025: Deterministic BMAD Definition Readiness evaluation after Requirements.
+			// ADR-0025: Deterministic Definition Readiness evaluation after Requirements.
 			if strings.EqualFold(step.StageName, "Requirements") && plan.RigorProfile != nil && !plan.DefinitionHumanOverride {
 				round := plan.DefinitionRound
 				if round <= 0 {
@@ -729,9 +729,8 @@ func (s *Server) runOrchestratorLoop(orch *runtime.DynamicOrchestrator, plan *ru
 					}
 					plan.DefinitionRound = round + 1
 					msg := fmt.Sprintf(
-						"Definition Readiness aún no alcanza el umbral del track %s (ronda %d: %d%% / %d%% requerido, %d vacíos CRITICAL). Brechas detectadas:\n- %s\n\n¿Deseas refinar en la ronda %d con product-analyst o aprobar e iniciar con lo definido?",
-						plan.RigorProfile.Track, round, rep.Score, rep.Threshold, rep.CriticalGaps,
-						strings.Join(gaps, "\n- "), plan.DefinitionRound,
+						"Antes de pasar a arquitectura, aún faltan algunos puntos por definir (ronda %d):\n- %s\n\n¿Deseas refinar en la ronda %d con product-analyst o aprobar y continuar con lo definido?",
+						round, strings.Join(gaps, "\n- "), plan.DefinitionRound,
 					)
 					step.Goal += fmt.Sprintf("\n\n[Ronda %d — Brechas DEF-01..DEF-07 pendientes]:\n- %s", plan.DefinitionRound, strings.Join(gaps, "\n- "))
 					step.Status = "AwaitingUser"
@@ -789,8 +788,8 @@ func (s *Server) runOrchestratorLoop(orch *runtime.DynamicOrchestrator, plan *ru
 						})
 						reqStep := &plan.Steps[reqIdx]
 						msg := fmt.Sprintf(
-							"Auditoría independiente (DEF-08 por %s) devolvió la definición en la ronda %d (%d%% / %d%%).\nObservaciones: %s\n\n¿Deseas refinar con product-analyst en la ronda %d o aprobar e iniciar con lo definido?",
-							step.AgentID, round, rep.Score, rep.Threshold, reason, plan.DefinitionRound,
+							"La revisión independiente de la definición (%s) encontró puntos por ajustar en la ronda %d.\nObservaciones: %s\n\n¿Deseas refinar con product-analyst en la ronda %d o aprobar y continuar con lo definido?",
+							step.AgentID, round, reason, plan.DefinitionRound,
 						)
 						if len(rep.GapSummary) > 0 {
 							msg += "\n\nBrechas:\n- " + strings.Join(rep.GapSummary, "\n- ")
