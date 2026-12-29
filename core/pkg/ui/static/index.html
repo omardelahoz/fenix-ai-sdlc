@@ -1131,20 +1131,38 @@
           pfCard.style.display = 'block';
           const avail = (pf.detected || []).filter(d => d.available);
           const missing = pf.missing || [];
-          pfCard.style.borderColor = pf.has_blockers ? 'var(--red)' : 'var(--green)';
-          pfCard.innerHTML = `
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-              <strong style="color:#fff">🔍 Environment Preflight (${esc(pf.os)}/${esc(pf.arch)})</strong>
-              <span class="badge ${pf.has_blockers ? 'red' : 'green'}">${pf.has_blockers ? missing.length + ' requisito(s) faltante(s)' : 'Entorno listo'}</span>
-            </div>
-            <div style="font-size:0.8rem;color:var(--muted);margin-bottom:8px">${esc(pf.summary || '')}</div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:${missing.length ? '10px' : '0'}">
-              ${avail.map(d => `<span class="badge green">✓ ${esc(d.name)}</span>`).join('')}
-            </div>
-            ${missing.length ? `<div style="background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.35);border-radius:8px;padding:10px 12px;font-size:0.8rem">
-              ${missing.map(m => `<div style="margin-bottom:6px"><strong style="color:#fca5a5">⚠ Falta ${esc(m.requirement)} (${esc(m.stack_hint)})</strong><ul style="margin:4px 0 0 18px;padding:0;color:var(--text)">${(m.suggestions || []).map(s => `<li>${esc(s)}</li>`).join('')}</ul></div>`).join('')}
-            </div>` : ''}
-          `;
+          const savedNote = pfCard.dataset.savedNote || '';
+          const pfKey = `${pf.os}|${pf.arch}|${missing.map(m => m.requirement).join(',')}|${savedNote}`;
+          pfCard.style.borderColor = missing.length && !savedNote ? 'var(--accent)' : 'var(--green)';
+          if (pfCard.dataset.pfKey !== pfKey) {
+            pfCard.dataset.pfKey = pfKey;
+            pfCard.innerHTML = `
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+                <strong style="color:#fff">🔍 Environment Preflight (${esc(pf.os)}/${esc(pf.arch)})</strong>
+                <span class="badge ${missing.length && !savedNote ? 'yellow' : 'green'}">${missing.length ? (savedNote ? 'Indicación guardada · No bloqueante' : `Aviso no bloqueante · ${missing.length} no detectada(s)`) : 'Entorno listo'}</span>
+              </div>
+              <div style="font-size:0.8rem;color:var(--muted);margin-bottom:8px">${esc(pf.summary || '')}</div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:${missing.length ? '10px' : '0'}">
+                ${avail.map(d => `<span class="badge green">✓ ${esc(d.name)}</span>`).join('')}
+              </div>
+              ${missing.length ? `<div style="background:rgba(249,115,22,0.08);border:1px solid rgba(249,115,22,0.35);border-radius:8px;padding:10px 12px;font-size:0.8rem">
+                ${missing.map(m => `<div style="margin-bottom:6px"><strong style="color:#fdba74">ℹ ${esc(m.requirement)} (${esc(m.stack_hint)}) no está en PATH local</strong><ul style="margin:4px 0 0 18px;padding:0;color:var(--text)">${(m.suggestions || []).map(s => `<li>${esc(s)}</li>`).join('')}</ul></div>`).join('')}
+                <div style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(249,115,22,0.25)">
+                  <div style="font-size:0.78rem;color:#fff;margin-bottom:6px"><strong>Esto NO bloquea la ejecución.</strong> Indícale a Fénix cómo resolverlo (cadena de conexión, archivo, instalarlo o usar alternativa):</div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+                    <button type="button" class="secondary" style="padding:4px 9px;font-size:0.75rem" onclick="document.getElementById('envPreflightNote').value='Usar cadena de conexión externa ya configurada en el proyecto (ej. infoDB.txt / DATABASE_URL)'">Usar conexión externa</button>
+                    <button type="button" class="secondary" style="padding:4px 9px;font-size:0.75rem" onclick="document.getElementById('envPreflightNote').value='La IA puede instalar o configurar esta herramienta si es necesario'">Instalar / configurar con IA</button>
+                    <button type="button" class="secondary" style="padding:4px 9px;font-size:0.75rem" onclick="document.getElementById('envPreflightNote').value='Continuar usando alternativa local (ej. SQLite) para desarrollo'">Usar alternativa local</button>
+                  </div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap">
+                    <input type="text" id="envPreflightNote" value="${esc(savedNote)}" placeholder="Ej: Ya tengo PostgreSQL remoto en infoDB.txt / DATABASE_URL, o puedes instalarlo..." style="flex:1;min-width:220px" />
+                    <button type="button" class="approve" onclick="submitEnvPreflightNote()">Guardar y continuar</button>
+                  </div>
+                  ${savedNote ? `<div style="margin-top:6px;font-size:0.76rem;color:var(--green)">✓ Guardado en <code>_fenix/decisions.json</code>: ${esc(savedNote)}</div>` : ''}
+                </div>
+              </div>` : ''}
+            `;
+          }
         }
       }
 
@@ -1266,6 +1284,26 @@
 
     async function runEnvPreflight() {
       await fetch('/api/envcheck', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}' });
+      await refreshStatus();
+    }
+
+    async function submitEnvPreflightNote() {
+      const inp = document.getElementById('envPreflightNote');
+      const note = (inp?.value || '').trim();
+      const res = await fetch('/api/envcheck/note', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ note })
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        alert(d.error || 'No se pudo guardar la indicación');
+        return;
+      }
+      const pfCard = document.getElementById('envPreflightCard');
+      if (pfCard) {
+        pfCard.dataset.savedNote = note || 'Continuar sin herramientas locales faltantes';
+      }
       await refreshStatus();
     }
 

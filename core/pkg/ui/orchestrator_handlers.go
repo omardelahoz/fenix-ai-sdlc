@@ -64,6 +64,50 @@ func (s *Server) handleEnvCheck(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, rep)
 }
 
+// handleEnvCheckNote saves a non-blocking human instruction/connection hint for missing local tools
+// into _fenix/decisions.json so all agents receive it automatically without blocking the workflow.
+func (s *Server) handleEnvCheckNote(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		Note string `json:"note"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	note := strings.TrimSpace(body.Note)
+	if note == "" {
+		note = "Usuario indicó continuar sin herramientas locales faltantes (la IA puede instalarlas o usar conexión externa)."
+	}
+
+	s.mu.Lock()
+	wsDir := s.workspaceDir
+	plan := s.activePlan
+	s.mu.Unlock()
+
+	if _, err := runtime.AppendDecision(wsDir, runtime.DecisionRecord{
+		StageName: "EnvironmentPreflight",
+		Type:      "env_preflight",
+		Decision:  "CONTINUE_WITH_NOTE",
+		Comment:   note,
+	}); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+
+	if plan != nil {
+		s.mu.Lock()
+		s.syncPlanToReportLocked(plan)
+		s.mu.Unlock()
+	}
+
+	s.broadcast("env.preflight.note", map[string]any{"note": note})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "saved", "note": note})
+}
+
 // handleOrchestrate synthesizes and starts a self-managing DynamicOrchestrator run (ADR-0023).
 func (s *Server) handleOrchestrate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {

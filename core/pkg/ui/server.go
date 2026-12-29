@@ -167,6 +167,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/history", s.handleHistory)
 	mux.HandleFunc("/api/config", s.handleConfig)
 	mux.HandleFunc("/api/envcheck", s.handleEnvCheck)
+	mux.HandleFunc("/api/envcheck/note", s.handleEnvCheckNote)
 	mux.HandleFunc("/api/orchestrate", s.handleOrchestrate)
 	mux.HandleFunc("/api/orchestrate/resume", s.handleOrchestrateResume)
 	mux.HandleFunc("/api/orchestrate/cancel", s.handleOrchestrateCancel)
