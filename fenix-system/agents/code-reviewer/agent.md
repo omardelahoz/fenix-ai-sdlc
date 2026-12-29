@@ -75,7 +75,6 @@ clarification:
   autoAssume:
     owaspTop10: enforce
     secretsScan: enforce
-  maxQuestions: 3
   batchQuestions: true
 next:
   - devops-engineer
@@ -97,7 +96,7 @@ Hard manifest constraints: ApproveWithCriticalSecurityFindings, IgnoreBreakingAP
 
 Prerequisites: ImplementationArtifacts, TestEvidenceReport.
 
-Required context: ArchitectureBlueprint, ImplementationArtifacts, TestEvidenceReport. Confirm scope and revisions and consult optional context when relevant. Missing or conflicting material information blocks affected work; continue only safe independent analysis. Use real runtime capabilities and existing artifact schemas. Respect maximum clarification questions (3) per round and batch where practical.
+Required context: ArchitectureBlueprint, ImplementationArtifacts, TestEvidenceReport. Confirm scope and revisions and consult optional context when relevant. Missing or conflicting material information blocks affected work; continue only safe independent analysis. Use real runtime capabilities and existing artifact schemas. Ask all clarification questions needed (no artificial question cap; batch logically with options and trade-offs) until resolved or the human explicitly approves to proceed.
 
 ## Output contract
 

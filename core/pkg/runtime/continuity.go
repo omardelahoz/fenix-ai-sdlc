@@ -166,6 +166,17 @@ func WriteExecutionRoadmap(plan *OrchestratorPlan, decisions []DecisionRecord) (
 	if plan.ExecutionMode != "" {
 		b.WriteString(fmt.Sprintf("- **Execution Mode:** `%s`\n", plan.ExecutionMode))
 	}
+	if plan.RigorProfile != nil {
+		round := plan.DefinitionRound
+		if round <= 0 {
+			round = 1
+		}
+		ov := ""
+		if plan.DefinitionHumanOverride {
+			ov = " (Human Override)"
+		}
+		b.WriteString(fmt.Sprintf("- **Rigor Track:** `%s` (threshold %d%%, round %d%s)\n", plan.RigorProfile.Track, plan.RigorProfile.Threshold, round, ov))
+	}
 	b.WriteString(fmt.Sprintf("- **Active Step:** `[%d]`", plan.ActiveStepIdx))
 	if plan.ActiveStepIdx >= 0 && plan.ActiveStepIdx < len(plan.Steps) {
 		st := plan.Steps[plan.ActiveStepIdx]
@@ -250,6 +261,10 @@ func WriteExecutionRoadmap(plan *OrchestratorPlan, decisions []DecisionRecord) (
 		}
 	}
 
+	if plan.Readiness != nil {
+		b.WriteString("\n" + plan.Readiness.FormatMarkdown() + "\n")
+	}
+
 	content := b.String()
 	p := roadmapFilePath(plan.ProjectRoot)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -288,6 +303,16 @@ func WriteContinuityArtifacts(plan *OrchestratorPlan, currentIdx int, decisions 
 	}
 	if plan.Preflight != nil {
 		b.WriteString("\n" + plan.Preflight.FormatMarkdown() + "\n")
+	}
+	if plan.Readiness != nil {
+		b.WriteString("\n" + plan.Readiness.FormatMarkdown() + "\n")
+	} else if plan.RigorProfile != nil {
+		round := plan.DefinitionRound
+		if round <= 0 {
+			round = 1
+		}
+		b.WriteString(fmt.Sprintf("\n### Adaptive Rigor Track (ADR-0025)\n- Track: **%s** (threshold: %d%%, round: %d, independent review: %v)\n",
+			plan.RigorProfile.Track, plan.RigorProfile.Threshold, round, plan.RigorProfile.RequireIndependentReview))
 	}
 
 	b.WriteString("\n### Real Workspace Inventory (scanned from disk)\n")

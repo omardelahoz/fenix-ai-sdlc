@@ -261,7 +261,8 @@ func (r *PreflightReport) FormatMarkdown() string {
 		b.WriteString("- Ninguna herramienta estándar detectada en PATH.\n")
 	}
 	if len(r.Missing) > 0 {
-		b.WriteString("\n### Requisitos faltantes detectados\n")
+		b.WriteString("\n### Herramientas locales no detectadas (AVISO NO BLOQUEANTE)\n")
+		b.WriteString("Estas herramientas no aparecieron en PATH local, pero **NO bloquean la ejecución**: revisa `_fenix/decisions.json` y archivos de configuración del proyecto (p. ej. `DATABASE_URL`, `infoDB.txt`) por si ya existe un servidor externo, o propón instalarlas / usar una alternativa local.\n")
 		for _, m := range r.Missing {
 			b.WriteString(fmt.Sprintf("- **[%s] %s** (%s)\n", strings.ToUpper(m.Severity), m.Requirement, m.StackHint))
 			for _, s := range m.Suggestions {

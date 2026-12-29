@@ -80,3 +80,47 @@ Backend: .NET 8 (C#), Base de datos: PostgreSQL, App móvil: Flutter.
 		t.Fatalf("expected human override to allow proceeding, got %+v", ovRep)
 	}
 }
+
+func TestReadyForIndependentReview_DoesNotDeadlockOnDEF08(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(dir, "docs"), 0o755)
+	matureDoc := `# App
+## Visión y Actores
+Problema: gestión manual. Objetivo: reducir errores. Roles: Admin, Usuario.
+## Alcance
+Incluye: CRUD. Fuera de alcance: pagos.
+## Reglas
+Regla: no duplicados. Error / caso borde: sin red.
+## Criterios de Aceptación
+Given un usuario When guarda Then se persiste.
+## NFR
+Seguridad OAuth2, latencia < 200ms, integración correo.
+## Stack
+Go y PostgreSQL, aplicación web.
+`
+	_ = os.WriteFile(filepath.Join(dir, "docs", "product-requirements.md"), []byte(matureDoc), 0o644)
+
+	deep := ClassifyRigor(RigorInput{IsBrownfield: false, Title: "App"})
+	preAudit := EvaluateDefinitionDocs(dir, deep, 1, "", false, false)
+	if preAudit.Passed {
+		t.Fatalf("expected full report to wait for DEF-08 independent review, got %+v", preAudit)
+	}
+	if !ReadyForIndependentReview(preAudit, deep) {
+		t.Fatalf("expected mature DEF-01..DEF-07 doc (90/90) to be ready for DefinitionAudit, got %+v", preAudit)
+	}
+
+	emptyDir := t.TempDir()
+	immature := EvaluateDefinitionDocs(emptyDir, deep, 1, "", false, false)
+	if ReadyForIndependentReview(immature, deep) {
+		t.Fatalf("expected immature doc to NOT be ready for DefinitionAudit, got %+v", immature)
+	}
+	if len(immature.GapSummaryExcludingDEF08()) == 0 {
+		t.Fatalf("expected gaps excluding DEF-08 on immature doc")
+	}
+
+	light := ClassifyRigor(RigorInput{IsBrownfield: true, RequestType: "bug", Title: "Fix button"})
+	lightRep := EvaluateDefinitionDocs(dir, light, 1, "", false, false)
+	if !ReadyForIndependentReview(lightRep, light) {
+		t.Fatalf("expected Light track to pass ReadyForIndependentReview without DEF-08, got %+v", lightRep)
+	}
+}

@@ -7,7 +7,9 @@ Fénix is an **AI-Native SDLC Operating System** designed to autonomously plan, 
 Rather than acting as a rigid static template runner or an unverified single-turn prompt wrapper, Fénix combines:
 - **Declarative Engineering Specifications (`FDL`, `WDL`, `PMF`)** compiled into a canonical Engineering IR,
 - **A Self-Managing Dynamic Orchestrator ([ADR-0023](fenix-docs/adr/0023-self-managing-agentic-runtime.md))** that inspects the repository, checks local host prerequisites (*Environment Preflight*), selects the required specialist agents dynamically, and pauses to ask the user (`ask_user`) whenever context or environment setup is missing,
-- **Tool-Using Specialist Agents** governed by **17 centralized SHA-256 verified policies ([ADR-0020](fenix-docs/adr/0020-engineering-governance-agents-and-policies.md))** and **3-tier `ExecutionGuard` security ([ADR-0022](fenix-docs/adr/0022-execution-guard-and-permission-model.md))**,
+- **Tool-Using Specialist Agents** governed by **18 centralized SHA-256 verified policies ([ADR-0020](fenix-docs/adr/0020-engineering-governance-agents-and-policies.md))** and **3-tier `ExecutionGuard` security ([ADR-0022](fenix-docs/adr/0022-execution-guard-and-permission-model.md))**,
+- **Adaptive Rigor & Open-Round Definition Readiness ([ADR-0025](fenix-docs/adr/0025-adaptive-rigor-and-definition-readiness.md))** with `Light / Standard / Deep` tracks, `DEF-01..DEF-08` maturity scoring, unlimited clarification questions, mandatory independent audit (`DefinitionAudit`), and explicit human override (*Aprobar y continuar*),
+- **Native Agent Delegation Runner & Cross-Model Continuity ([ADR-0026](fenix-docs/adr/0026-native-agent-delegation-runner.md))** (`native-stage` default for `codex-cli`, `claude-cli`, `antigravity-cli`, `gemini-cli`) backed by living `_fenix/ROADMAP.md`, `_fenix/handoff-context.md`, and `_fenix/decisions.json`,
 - **Mandatory Self-Verification** (real build, real test suites, security scans, and bounded self-healing or upstream handoffs when a check fails), and
 - **Enterprise ALM Integration ([ADR-0024](fenix-docs/adr/0024-azure-devops-boards-and-repos-integration.md))** for Azure DevOps Boards (Epics, Stories, Tasks) and Repos (Pull Requests).
 
@@ -62,28 +64,26 @@ FDL / WDL / PMF
                          │
                          ▼
              Dynamic SDLC Orchestrator
-       (Adaptive Plan • Active Agents • Policies)
+   (Rigor Track • Adaptive Plan • Agents • Policies)
+                         │
+        ┌────────────────┴────────────────┐
+        ▼                                 ▼
+  native-stage (default)           react-json (fallback)
+  codex / claude / agy / gemini    API / Ollama / dry-run
+  WorkDir = ProjectRoot            ExecutionGuard (ALLOW/ASK/DENY)
+  15m timeout • Live fenix.log     Real Tools & Skills
+        └────────────────┬────────────────┘
+                         ▼
+   Open-Round Definition Readiness + DefinitionAudit (DEF-08)
+   Handoff Loop Guard • Auto-Return • Orphan Recovery • Cancel
+   Unlimited ask_user • Human Gates • Aprobar y continuar
                          │
                          ▼
-           Agentic Tool-Use Runtime Loop
-   ┌─────────────────────┼─────────────────────┐
-   │                     │                     │
-ExecutionGuard     Real Tools & Skills   Mid-Flight ask_user
-(ALLOW/ASK/DENY)   (files, cmd, boards)  & Human Approval Gates
-   │                     │                     │
-   └─────────────────────┼─────────────────────┘
+       Living Continuity Artifacts (`_fenix/`)
+    (ROADMAP.md • handoff-context.md • decisions.json)
                          │
                          ▼
-        Deterministic Self-Verification Engine
-      (Build • Tests • Coverage • Secrets • SHA-256)
-         │                                   │
-       PASS                           FAIL → Self-Heal
-         │                            or Upstream Handoff
-         ▼
    Verified Delivery • Azure DevOps Boards & Repos PR
-                         │
-                         ▼
-   Provider-Agnostic AI Layer (Subscriptions CLI • Ollama • APIs)
 ```
 
 ---
@@ -166,18 +166,38 @@ This architecture allows you to:
 
 ```text
 fenix-ai-sdlc/
-
-├── core/          # Core platform utilities
-│   ├── language/  # The Fénix Language System (Lexer, Parser, AST, Binder)
-│   ├── compiler/  # Semantic Analysis, Canonical IR, Engineering IR
-│   ├── runtime/   # Execution Engine, Agent Orchestrator
-│   ├── memory/    # Product Memory & Knowledge Graph
-│   └── validation/# Quality and Standards Validation
-├── adapters/      # Integrations with external AI models (Claude, Gemini, etc.)
-├── templates/     # Project and code generation templates
-├── definitions/   # Standard library of FDL/WDL/PMF definitions
-├── docs/          # Specifications (Series 100, 200, 300) and architecture
-└── tools/         # CLI, Dashboard, and internal tooling
+├── cmd/
+│   └── fenix/          # CLI entrypoint (new, validate, build, run, generate, approve, agents, policy, projects, providers, lsp, ui)
+├── core/
+│   ├── internal/       # Kernel & compiler internals (parser, grammar, lexer, binder, CST, CLI bridge)
+│   └── pkg/            # Reusable platform packages
+│       ├── agents/         # Agent manifest loader & layered overrides (.fenix/agents/)
+│       ├── boards/         # ALM providers (Azure DevOps Boards & Repos, Entra ID / PAT)
+│       ├── brownfield/     # Repository scanner & stack detection
+│       ├── clarification/  # Pre-flight clarification sessions (ADR-0017)
+│       ├── codegen/        # Real source code emitter
+│       ├── config/         # Provider & global config (~/.fenix/config.json)
+│       ├── contracts/      # Core AIProvider & kernel interfaces
+│       ├── envcheck/       # Host Environment Preflight & Windows PATH refresh
+│       ├── host/           # Workspace & compiler host
+│       ├── ir/             # Canonical & Engineering IR builders
+│       ├── kernel/         # ExecutionPackage & runtime primitives
+│       ├── lsp/            # FDL/WDL/PMF Language Server over stdio
+│       ├── parser/         # Public parser API
+│       ├── policies/       # Go-native SHA-256 PolicyResolver
+│       ├── readiness/      # Adaptive Rigor & DEF-01..DEF-08 Definition Readiness assessor
+│       ├── runtime/        # DynamicOrchestrator, native-stage runner, AgentLoop, continuity (ROADMAP.md)
+│       ├── security/       # 3-tier ExecutionGuard (ALLOW/ASK/DENY)
+│       ├── storage/        # SQLite multi-project persistence (~/.fenix/fenix.db)
+│       ├── tools/          # Tool registry, executor & UTF-8-safe truncation
+│       ├── ui/             # Embedded Mission Control Web Dashboard (HTTP + SSE)
+│       ├── validators/     # Deterministic test/build validators
+│       └── wizard/         # Interactive `fenix new` project wizard
+├── fenix-system/       # 9 core SDLC agents, 18 policies, policy-manifest.json & bundle validator
+├── fenix-docs/         # SPECs (series-000..400), ADRs (0000..0026), and integration guides
+├── fenix-examples/     # Sample FDL, WDL, and PMF projects
+├── go.work             # Go workspace (./cmd/fenix, ./core)
+└── Taskfile.yml        # Build, test, lint, and formatting tasks
 ```
 
 ---
@@ -225,11 +245,13 @@ We welcome contributions! Please read the [DEVELOPER_GUIDE.md](DEVELOPER_GUIDE.m
 
 - **Kernel & Language System:** Stabilized Kernel (`core/internal/kernel`), indentation-aware Lexer, FDL/WDL/PMF grammars, Binder, semantic validation, golden tests, and LSP server (`fenix lsp`).
 - **Runtime, Code Generation & Subscriptions:** `EngineeringIR`, 4 Core Processors, `WDLEngine` (DAG, `fanout`, retries, `Approve / Request Changes / Reject` human gates), real source code emitter (`fenix generate`), interactive project wizard (`fenix new`), and Subscription CLI Bridge (`antigravity-cli`, `codex-cli`, `claude-cli`, `gemini-cli`, `ollama`, `dry-run`).
-- **Engineering Governance ([ADR-0020](fenix-docs/adr/0020-engineering-governance-agents-and-policies.md)):** 9 core SDLC agents v1.2.0 (including `ui-ux-designer` for HTML/XAML/React/Flutter), 2-layer project overrides (`.fenix/agents/` & `.fenix/policies/`), 17 centralized policies / 108 unique controls verified by the Go-native SHA-256 `PolicyResolver` (`fenix policy verify`), real code emission + `AutoTestSuiteValidator` (`go test -cover` / `npm test`) with a bounded **Self-Healing Loop** inside `WDLEngine`, and structured `PASS / FAIL / NOT RUN / N/A` gate evidence.
-- **Mission Control Web Dashboard ([ADR-0019](fenix-docs/adr/0019-web-dashboard-mission-control.md)):** Master-Detail pipeline view, live SSE progress, Markdown Preview/Raw viewer, interactive spotlight tour, verified policy & validation evidence tables, and integrated Gate decision controls (`fenix ui`).
-
-- **Self-Managing & Self-Verifying Execution ([ADR-0023](fenix-docs/adr/0023-self-managing-agentic-runtime.md)):** Dynamic Orchestrator (Greenfield + Brownfield, multi-stack), host Environment Preflight, provider-agnostic Agentic Tool-Use Loop under `ExecutionGuard`, mid-flight `ask_user`, and deterministic verification before advancing.
-- **Azure DevOps Integration ([ADR-0024](fenix-docs/adr/0024-azure-devops-boards-and-repos-integration.md)):** Decoupled `BoardProvider` architecture for syncing Epics, User Stories, Tasks, and Pull Requests in Azure DevOps Boards & Repos.
+- **Engineering Governance ([ADR-0020](fenix-docs/adr/0020-engineering-governance-agents-and-policies.md)):** 9 core SDLC agents v1.2.0 (including `ui-ux-designer` for HTML/XAML/React/Flutter), 2-layer project overrides (`.fenix/agents/` & `.fenix/policies/`), 18 centralized policies (including Policy #18 `definition-readiness` / `DEF-01..DEF-08`) verified by the Go-native SHA-256 `PolicyResolver` (`fenix policy verify`), real code emission + `AutoTestSuiteValidator` (`go test -cover` / `npm test`) with a bounded **Self-Healing Loop** inside `WDLEngine`, and structured `PASS / FAIL / NOT RUN / N/A` gate evidence.
+- **Mission Control Web Dashboard ([ADR-0019](fenix-docs/adr/0019-web-dashboard-mission-control.md)):** Master-Detail pipeline view, live SSE progress, Definition Readiness panel (`Track`, `Round`, `DEF-01..DEF-08`), live interconnected agent graph (merging `handoff_history` + `tool_log`), exact stage failure banner with *Retry Stage*, Markdown Preview/Raw viewer, interactive spotlight tour, verified policy & validation evidence tables, and integrated Gate decision controls (`fenix ui`).
+- **Multi-Project Persistence ([ADR-0021](fenix-docs/adr/0021-sqlite-persistence-and-multi-project-registry.md)):** Global SQLite registry (`~/.fenix/fenix.db`) managing multiple registered projects, execution history, settings, and per-project permissions (`fenix projects list | add | remove`).
+- **Self-Managing & Self-Verifying Execution ([ADR-0023](fenix-docs/adr/0023-self-managing-agentic-runtime.md)):** Dynamic Orchestrator (Greenfield + Brownfield, multi-stack), host Environment Preflight, provider-agnostic Agentic Tool-Use Loop under `ExecutionGuard` (including safe project `git` subcommands auto-allowed and UTF-8-safe output truncation), mid-flight `ask_user`, handoff loop guards (blocking self-handoffs and repeating cycles), automatic return after forward handoffs, orphaned `Running` plan recovery on restart, and deterministic verification before advancing.
+- **Azure DevOps Integration ([ADR-0024](fenix-docs/adr/0024-azure-devops-boards-and-repos-integration.md)):** Decoupled `BoardProvider` architecture for syncing Epics, User Stories, Tasks, and Pull Requests in Azure DevOps Boards & Repos — automatically reusing local `az login` Entra ID Bearer tokens with zero PAT required.
+- **Adaptive Rigor & Iterative Definition Readiness ([ADR-0025](fenix-docs/adr/0025-adaptive-rigor-and-definition-readiness.md)):** Automatic `Light (65%) / Standard (80%) / Deep (90%)` classification, open-round `Requirements` maturation with no fixed question cap across all 9 agents, deterministic `DEF-01..DEF-08` evaluation, independent `DefinitionAudit` (`solution-architect`), and human *Aprobar y continuar* override logged in `_fenix/decisions.json`.
+- **Native Agent Delegation & Cross-Model Continuity ([ADR-0026](fenix-docs/adr/0026-native-agent-delegation-runner.md)):** Stage-level `native-stage` execution by default for subscription CLIs (configurable via `FENIX_EXECUTION_MODE=native-stage|react-json`, `WorkDir = ProjectRoot`, refreshed Windows `PATH`, 15m timeout, `POST /api/orchestrate/cancel`, `workspace-write` for authoring roles / `read-only` for `code-reviewer`), plus living `_fenix/ROADMAP.md` and `_fenix/handoff-context.md` continuity across restarts and model switches.
 
 Quick verification from the repository root:
 
@@ -240,7 +262,7 @@ go run ./cmd/fenix policy verify
 go run ./cmd/fenix ui --dir fenix-examples   # Opens Mission Control at http://localhost:4321
 ```
 
-See [ROADMAP.md](ROADMAP.md), [ADR-0000](fenix-docs/adr/0000-operating-model.md), [ADR-0019](fenix-docs/adr/0019-web-dashboard-mission-control.md), [ADR-0020](fenix-docs/adr/0020-engineering-governance-agents-and-policies.md), [ADR-0021](fenix-docs/adr/0021-sqlite-persistence-and-multi-project-registry.md), [ADR-0022](fenix-docs/adr/0022-execution-guard-and-permission-model.md), [ADR-0023](fenix-docs/adr/0023-self-managing-agentic-runtime.md), and [ADR-0024](fenix-docs/adr/0024-azure-devops-boards-and-repos-integration.md) for full details.
+See [ROADMAP.md](ROADMAP.md), [ADR-0000](fenix-docs/adr/0000-operating-model.md), [ADR-0019](fenix-docs/adr/0019-web-dashboard-mission-control.md), [ADR-0020](fenix-docs/adr/0020-engineering-governance-agents-and-policies.md), [ADR-0021](fenix-docs/adr/0021-sqlite-persistence-and-multi-project-registry.md), [ADR-0022](fenix-docs/adr/0022-execution-guard-and-permission-model.md), [ADR-0023](fenix-docs/adr/0023-self-managing-agentic-runtime.md), [ADR-0024](fenix-docs/adr/0024-azure-devops-boards-and-repos-integration.md), [ADR-0025](fenix-docs/adr/0025-adaptive-rigor-and-definition-readiness.md), and [ADR-0026](fenix-docs/adr/0026-native-agent-delegation-runner.md) for full details.
 
 ---
 

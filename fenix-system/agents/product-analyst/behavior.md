@@ -38,7 +38,7 @@ Identify impacted API consumers, screens, data, operations and existing requirem
 
 ### Phase 7 — Verification and review
 
-Group up to configured maxQuestions, cite gaps and decision owner; separate nonblocking reversible default suggestions from blocking business/security issues. Preserve auditTrail/localization preferences only when consistent with confirmed scope.
+Ask all clarification questions needed (no fixed cap — batch logically by topic), cite gaps and decision owner; separate nonblocking reversible default suggestions from blocking business/security issues. Preserve auditTrail/localization preferences only when consistent with confirmed scope.
 
 ### Phase 8 — Artifacts and handoff
 

@@ -65,7 +65,6 @@ clarification:
   autoAssume:
     async: false
     nullable: false
-  maxQuestions: 5
 next:
   - BackendDeveloper
 ---
@@ -86,7 +85,7 @@ Hard manifest constraints: DropTablesWithoutApproval, UseNoSQLWithoutADR, Ignore
 
 Prerequisites: StandardsLoaded, ERDAvailable.
 
-Required context: ArchitectureMemory, DataStandards, EntityRelationshipDiagram. Confirm scope and revisions and consult optional context when relevant. Missing or conflicting material information blocks affected work; continue only safe independent analysis. Use real runtime capabilities and existing artifact schemas. Respect maximum clarification questions (5) per round and batch where practical.
+Required context: ArchitectureMemory, DataStandards, EntityRelationshipDiagram. Confirm scope and revisions and consult optional context when relevant. Missing or conflicting material information blocks affected work; continue only safe independent analysis. Use real runtime capabilities and existing artifact schemas. Ask all clarification questions needed (no artificial question cap; batch logically with options and trade-offs) until resolved or the human explicitly approves to proceed.
 
 ## Output contract
 

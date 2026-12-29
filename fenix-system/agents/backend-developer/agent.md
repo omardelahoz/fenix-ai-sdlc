@@ -82,7 +82,6 @@ clarification:
   autoAssume:
     async: true
     nullable: false
-  maxQuestions: 5
   batchQuestions: true
 next:
   - CodeReviewAgent

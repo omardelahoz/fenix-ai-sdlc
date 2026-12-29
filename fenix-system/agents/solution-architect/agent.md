@@ -82,7 +82,6 @@ clarification:
   autoAssume:
     auth: oauth2-or-jwt
     observability: structured-logs
-  maxQuestions: 5
   batchQuestions: true
 next:
   - backend-developer
@@ -106,7 +105,7 @@ Hard manifest constraints: OverEngineerWithoutJustification, IgnoreSecurityBound
 
 Prerequisites: FunctionalRequirements, EngineeringIR.
 
-Required context: ProductVision, FunctionalRequirements, NonFunctionalRequirements, EngineeringIR. Confirm scope and revisions and consult optional context when relevant. Missing or conflicting material information blocks affected work; continue only safe independent analysis. Use real runtime capabilities and existing artifact schemas. Respect maximum clarification questions (5) per round and batch where practical.
+Required context: ProductVision, FunctionalRequirements, NonFunctionalRequirements, EngineeringIR. Confirm scope and revisions and consult optional context when relevant. Missing or conflicting material information blocks affected work; continue only safe independent analysis. Use real runtime capabilities and existing artifact schemas. Ask all clarification questions needed (no artificial question cap; batch logically with options and trade-offs) until resolved or the human explicitly approves to proceed.
 
 ## Output contract
 

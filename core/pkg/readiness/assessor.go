@@ -253,6 +253,55 @@ func loadDefinitionCorpus(projectRoot string) string {
 	return b.String()
 }
 
+// ReadyForIndependentReview checks DEF-01..DEF-07 without penalizing DEF-08 (which is 10 pts
+// and can only be awarded after an independent reviewer runs DefinitionAudit).
+// For Light tracks (no independent review required), this matches the full report verdict.
+func ReadyForIndependentReview(report *ReadinessReport, profile RigorProfile) bool {
+	if report == nil {
+		return false
+	}
+	if report.HumanOverride {
+		return true
+	}
+	if !profile.RequireIndependentReview {
+		return report.Score >= profile.Threshold && report.CriticalGaps == 0
+	}
+	scoreWithoutDEF08 := 0
+	critGapsWithoutDEF08 := 0
+	def08Weight := 0
+	for _, c := range report.Controls {
+		if strings.EqualFold(c.ControlID, "DEF-08") {
+			def08Weight = c.Weight
+			continue
+		}
+		if c.Status == "PASS" {
+			scoreWithoutDEF08 += c.Weight
+		} else if c.Severity == "CRITICAL" {
+			critGapsWithoutDEF08++
+		}
+	}
+	minNeeded := profile.Threshold - def08Weight
+	if minNeeded < 0 {
+		minNeeded = 0
+	}
+	return critGapsWithoutDEF08 == 0 && scoreWithoutDEF08 >= minNeeded
+}
+
+// GapSummaryExcludingDEF08 returns human-readable gaps for DEF-01..DEF-07 only.
+func (r *ReadinessReport) GapSummaryExcludingDEF08() []string {
+	if r == nil {
+		return nil
+	}
+	var gaps []string
+	for _, c := range r.Controls {
+		if strings.EqualFold(c.ControlID, "DEF-08") || c.Status == "PASS" {
+			continue
+		}
+		gaps = append(gaps, fmt.Sprintf("[%s/%s] %s: %s", c.ControlID, c.Severity, c.Name, c.Evidence))
+	}
+	return gaps
+}
+
 // FormatMarkdown renders a clean summary for agent prompts and UI display.
 func (r *ReadinessReport) FormatMarkdown() string {
 	var b strings.Builder
