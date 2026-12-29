@@ -1132,27 +1132,18 @@
           const avail = (pf.detected || []).filter(d => d.available);
           const missing = pf.missing || [];
           const savedNote = pfCard.dataset.savedNote || '';
-          const editing = pfCard.dataset.editing === '1';
-          const collapsed = !!(missing.length && savedNote && !editing);
-          const pfKey = `${pf.os}|${pf.arch}|${missing.map(m => m.requirement).join(',')}|${savedNote}|${editing}`;
-          pfCard.style.borderColor = missing.length && !savedNote ? 'var(--accent)' : 'var(--green)';
-          if (pfCard.dataset.pfKey !== pfKey) {
+          const pfKey = `${pf.os}|${pf.arch}|${missing.map(m => m.requirement).join(',')}|${savedNote}`;
+          if (missing.length && savedNote) {
+            pfCard.style.display = 'none';
             pfCard.dataset.pfKey = pfKey;
-            if (collapsed) {
-              pfCard.innerHTML = `
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-                  <div style="font-size:0.84rem;color:#fff">
-                    <strong style="color:var(--green)">✓ Indicación de entorno guardada</strong>
-                    <span style="color:var(--muted);margin-left:8px">${esc(savedNote)}</span>
-                  </div>
-                  <button type="button" class="secondary" style="padding:4px 10px;font-size:0.75rem" onclick="editEnvPreflightNote()">Editar</button>
-                </div>
-              `;
-            } else {
+          } else {
+            pfCard.style.borderColor = missing.length ? 'var(--accent)' : 'var(--green)';
+            if (pfCard.dataset.pfKey !== pfKey) {
+              pfCard.dataset.pfKey = pfKey;
               pfCard.innerHTML = `
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
                   <strong style="color:#fff">🔍 Environment Preflight (${esc(pf.os)}/${esc(pf.arch)})</strong>
-                  <span class="badge ${missing.length && !savedNote ? 'yellow' : 'green'}">${missing.length ? (savedNote ? 'No bloqueante' : `Aviso · ${missing.length} no detectada(s)`) : 'Entorno listo'}</span>
+                  <span class="badge ${missing.length ? 'yellow' : 'green'}">${missing.length ? `Aviso · ${missing.length} no detectada(s)` : 'Entorno listo'}</span>
                 </div>
                 <div style="font-size:0.8rem;color:var(--muted);margin-bottom:8px">${esc(pf.summary || '')}</div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:${missing.length ? '10px' : '0'}">
@@ -1168,7 +1159,7 @@
                       <button type="button" class="secondary" style="padding:4px 9px;font-size:0.75rem" onclick="document.getElementById('envPreflightNote').value='Continuar usando alternativa local (ej. SQLite) para desarrollo'">Usar alternativa local</button>
                     </div>
                     <div style="display:flex;gap:8px;flex-wrap:wrap">
-                      <input type="text" id="envPreflightNote" value="${esc(savedNote)}" placeholder="Ej: Ya tengo PostgreSQL remoto en infoDB.txt / DATABASE_URL, o puedes instalarlo..." style="flex:1;min-width:220px" />
+                      <input type="text" id="envPreflightNote" placeholder="Ej: Ya tengo PostgreSQL remoto en infoDB.txt / DATABASE_URL, o puedes instalarlo..." style="flex:1;min-width:220px" />
                       <button type="button" class="approve" onclick="submitEnvPreflightNote()">Guardar indicación</button>
                     </div>
                   </div>
@@ -1290,14 +1281,6 @@
       await refreshStatus();
     }
 
-    function editEnvPreflightNote() {
-      const pfCard = document.getElementById('envPreflightCard');
-      if (pfCard) {
-        pfCard.dataset.editing = '1';
-        renderPreflightAndOrchCards();
-      }
-    }
-
     async function submitEnvPreflightNote() {
       const inp = document.getElementById('envPreflightNote');
       const note = (inp?.value || '').trim();
@@ -1314,7 +1297,7 @@
       const pfCard = document.getElementById('envPreflightCard');
       if (pfCard) {
         pfCard.dataset.savedNote = note || 'Continuar sin herramientas locales faltantes';
-        pfCard.dataset.editing = '0';
+        pfCard.style.display = 'none';
       }
       await refreshStatus();
     }
